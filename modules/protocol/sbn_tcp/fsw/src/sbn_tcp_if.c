@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_interfaces.h"
 #include "sbn_platform_cfg.h"
 #include "cfe.h"
@@ -6,16 +24,6 @@
 
 #include <string.h>
 #include <errno.h>
-// #include <stdlib.h>
-
-/* Start additional includes for hostname snippet */
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netdb.h>
-#include <arpa/inet.h>
-/* End additional includes for hostname snippet */
 
 #define SBN_TCP_HEARTBEAT_MSG 0xA0
 
@@ -25,7 +33,7 @@
  * messages will be generated.
  */
 #define SBN_TCP_PEER_HEARTBEAT 5
-// #define SBN_TCP_PEER_HEARTBEAT 0
+/* #define SBN_TCP_PEER_HEARTBEAT 0 */
 
 /**
  * If I haven't received a message from a peer in SBN_TCP_PEER_TIMEOUT seconds,
@@ -35,16 +43,11 @@
 /* #define SBN_TCP_PEER_TIMEOUT 10 */
 #define SBN_TCP_PEER_TIMEOUT 0
 
-
-/* Define Ports for FSW and OnAIR sides of SBN for hacky DNS Resolution. Should be removed if fixed */
-// int32 fsw_port = 2234;
-// int32 onair_port = 2235;
-
 typedef struct
 {
     bool                 InUse, ReceivingBody;
     int                  RecvSz;
-    int                  Socket;
+    osal_id_t            Socket;
     uint8                BufNum;
     SBN_PeerInterface_t *PeerInterface; /* affiliated peer, if known */
 } SBN_TCP_Conn_t;
@@ -62,7 +65,7 @@ typedef struct
 {
     OS_SockAddr_t  Addr;
     uint8          BufNum; /* outgoing buffer */
-    int            Socket; /* server socket */
+    osal_id_t      Socket; /* server socket */
     SBN_TCP_Conn_t Conns[SBN_MAX_PEER_CNT];
 } SBN_TCP_Net_t;
 
@@ -77,93 +80,63 @@ static SBN_Status_t Init(int Version, CFE_EVS_EventID_t EID, SBN_ProtocolOutlet_
     SBN_TCP_FIRST_EID = EID;
     if (Version != EXP_VERSION) /* TODO: define */
     {
+        OS_printf("SBN_TCP version mismatch: expected %d, got %d\n", EXP_VERSION, Version);
         return SBN_ERROR;
     } /* end if */
 
     if (Outlet == NULL)
     {
+        OS_printf("SBN_TCP outlet is null!\n");
         return SBN_ERROR;
     } /* end if */
 
     memcpy(&SBN, Outlet, sizeof(SBN));
 
+    OS_printf("SBN_TCP Lib Initialized.\n");
     return SBN_SUCCESS;
 } /* end Init() */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netdb.h>
-#include <arpa/inet.h>
-
 static SBN_Status_t ConfAddr(OS_SockAddr_t *Addr, const char *Address)
 {
-    int AddrLen;
+    char  AddrHost[OS_MAX_API_NAME];
+    int   AddrLen;
     char *Colon = strchr(Address, ':');
 
-    if (!Colon)
+    if (!Colon || (AddrLen = Colon - Address) >= OS_MAX_API_NAME)
     {
         EVSSendErr(SBN_TCP_CONFIG_EID, "invalid net address");
         return SBN_ERROR;
-    }
+    } /* end if */
 
-    AddrLen = Colon - Address;
-    char AddrHost[AddrLen + 1]; // Ensure enough space for null terminator
     strncpy(AddrHost, Address, AddrLen);
     AddrHost[AddrLen] = '\0';
-
     char *ValidatePtr = NULL;
+
     OS_SocketPort_t Port = strtol(Colon + 1, &ValidatePtr, 0);
 
     if (!ValidatePtr || ValidatePtr == Colon + 1)
     {
         EVSSendErr(SBN_TCP_CONFIG_EID, "invalid port");
         return SBN_ERROR;
-    }
+    } /* end if */
 
     if (OS_SocketAddrInit(Addr, OS_SocketDomain_INET) != OS_SUCCESS)
     {
         EVSSendErr(SBN_TCP_SOCK_EID, "socket addr init failed");
         return SBN_ERROR;
-    }
+    } /* end if */
 
-    char AddrV4[OS_MAX_API_NAME] = "0.0.0.0";
-
-    struct addrinfo hints, *res, *p;
-    void *addr;
-    memset(&hints, 0, sizeof hints);
-    hints.ai_family = AF_INET;  // Use AF_UNSPEC for IPv6 support if needed
-    hints.ai_socktype = SOCK_STREAM;
-
-    if (getaddrinfo(AddrHost, NULL, &hints, &res) == 0)
+    if (OS_SocketAddrFromString(Addr, AddrHost) != OS_SUCCESS)
     {
-        for (p = res; p != NULL; p = p->ai_next)
-        {
-            struct sockaddr_in *ipv4 = (struct sockaddr_in *)p->ai_addr;
-            addr = &(ipv4->sin_addr);
-
-            // Convert to string and store in AddrV4
-            if (inet_ntop(p->ai_family, addr, AddrV4, INET_ADDRSTRLEN) != NULL)
-            {
-                break;
-            }
-        }
-        freeaddrinfo(res);
-    }
-
-    if (OS_SocketAddrFromString(Addr, AddrV4) != OS_SUCCESS)
-    {
-        EVSSendErr(SBN_TCP_SOCK_EID, "setting address host failed (AddrHost=%s)", AddrV4);
+        EVSSendErr(SBN_TCP_SOCK_EID, "setting address host failed (AddrHost=%s)", AddrHost);
         return SBN_ERROR;
-    }
+    } /* end if */
 
     if (OS_SocketAddrSetPort(Addr, Port) != OS_SUCCESS)
     {
         EVSSendErr(SBN_TCP_SOCK_EID, "setting address port failed (Port=%d)", Port);
         return SBN_ERROR;
-    }
+    } /* end if */
 
     return SBN_SUCCESS;
 } /* end ConfAddr() */
@@ -171,7 +144,7 @@ static SBN_Status_t ConfAddr(OS_SockAddr_t *Addr, const char *Address)
 static uint8 SendBufs[SBN_MAX_NETS][SBN_MAX_PACKED_MSG_SZ];
 static int   SendBufCnt = 0;
 
-static SBN_TCP_Conn_t *NewConn(SBN_TCP_Net_t *NetData, int Socket)
+static SBN_TCP_Conn_t *NewConn(SBN_TCP_Net_t *NetData, osal_id_t Socket)
 {
     /* warning -- no protections against flooding */
     /* TODO: do I need a mutex? */
@@ -256,14 +229,14 @@ static SBN_Status_t LoadPeer(SBN_PeerInterface_t *Peer, const char *Address)
  * Initializes an TCP host or peer data struct depending on the
  * CPU name.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Net Network interface information for the peer
  * @return SBN_SUCCESS on success, error code otherwise
  */
 static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
 {
     SBN_TCP_Net_t *NetData = (SBN_TCP_Net_t *)Net->ModulePvt;
 
-    OS_SocketID_t Socket = 0;
+    OS_SocketID_t Socket = OS_OBJECT_ID_UNDEFINED;
 
     if (OS_SocketOpen(&Socket, OS_SocketDomain_INET, OS_SocketType_STREAM) != OS_SUCCESS)
     {
@@ -273,7 +246,10 @@ static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
 
     if (OS_SocketBind(Socket, &NetData->Addr) != OS_SUCCESS)
     {
-        EVSSendErr(SBN_TCP_SOCK_EID, "bind call failed (0x%lx Socket=%d)", (unsigned long int)NetData, NetData->Socket);
+        EVSSendErr(SBN_TCP_SOCK_EID,
+                   "bind call failed (0x%lx Socket=%ld)",
+                   (unsigned long int)NetData,
+                   OS_ObjectIdToInteger(NetData->Socket));
         return SBN_ERROR;
     }
 
@@ -285,7 +261,7 @@ static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
 /**
  * Initializes an TCP peer.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Peer Data structure containing the peer information
  * @return SBN_SUCCESS on success, error code otherwise
  */
 static SBN_Status_t InitPeer(SBN_PeerInterface_t *Peer)
@@ -306,7 +282,7 @@ static void CheckNet(SBN_NetInterface_t *Net)
     OS_time_t LocalTime;
     OS_GetLocalTime(&LocalTime);
 
-    OS_SockFileDes_t ClientFd = 0;
+    OS_SockFileDes_t ClientFd = OS_OBJECT_ID_UNDEFINED;
     OS_SockAddr_t    Addr;
     /* NOTE: OSAL currently has a bug that causes OS_SocketAccept to fail, see ticket #349. */
     while ((Status = OS_SocketAccept(NetData->Socket, &ClientFd, &Addr, 0)) == OS_SUCCESS)
@@ -326,19 +302,21 @@ static void CheckNet(SBN_NetInterface_t *Net)
     for (PeerIdx = 0; PeerIdx < Net->PeerCnt; PeerIdx++)
     {
         SBN_PeerInterface_t *Peer     = &Net->Peers[PeerIdx];
-        SBN_TCP_Peer_t *     PeerData = (SBN_TCP_Peer_t *)Peer->ModulePvt;
+        SBN_TCP_Peer_t      *PeerData = (SBN_TCP_Peer_t *)Peer->ModulePvt;
 
         if (PeerData->ConnectOut && !Peer->Connected)
         {
             /* TODO: make a #define */
             if (OS_TimeGetTotalSeconds(OS_TimeSubtract(LocalTime, PeerData->LastConnectTry)) > 5)
             {
-                EVSSendInfo(SBN_TCP_DEBUG_EID, "connecting to peer (PeerData=0x%lx, ProcessorID=%d)",
-                            (unsigned long int)PeerData, Peer->ProcessorID);
+                EVSSendInfo(SBN_TCP_DEBUG_EID,
+                            "connecting to peer (PeerData=0x%lx, ProcessorID=%d)",
+                            (unsigned long int)PeerData,
+                            Peer->ProcessorID);
 
                 PeerData->LastConnectTry = LocalTime;
 
-                OS_SocketID_t Socket = 0;
+                OS_SocketID_t Socket = OS_OBJECT_ID_UNDEFINED;
 
                 if (OS_SocketOpen(&Socket, OS_SocketDomain_INET, OS_SocketType_STREAM) != OS_SUCCESS)
                 {
@@ -349,7 +327,8 @@ static void CheckNet(SBN_NetInterface_t *Net)
                 /* TODO: Make timeout configurable */
                 if (OS_SocketConnect(Socket, &PeerData->Addr, 100) != OS_SUCCESS)
                 {
-                    EVSSendErr(SBN_TCP_SOCK_EID, "unable to connect to peer (PeerData=0x%lx)",
+                    EVSSendErr(SBN_TCP_SOCK_EID,
+                               "unable to connect to peer (PeerData=0x%lx)",
                                (unsigned long int)PeerData);
 
                     OS_close(Socket);
@@ -367,16 +346,16 @@ static void CheckNet(SBN_NetInterface_t *Net)
 
                     SBN.Connected(Peer);
                 } /* end if */
-            }     /* end if */
-        }         /* end if */
-    }             /* end for */
+            } /* end if */
+        } /* end if */
+    } /* end for */
 } /* end CheckNet() */
 
 static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg)
 {
-    SBN_TCP_Peer_t *    PeerData = (SBN_TCP_Peer_t *)Peer->ModulePvt;
+    SBN_TCP_Peer_t     *PeerData = (SBN_TCP_Peer_t *)Peer->ModulePvt;
     SBN_NetInterface_t *Net      = Peer->Net;
-    SBN_TCP_Net_t *     NetData  = (SBN_TCP_Net_t *)Net->ModulePvt;
+    SBN_TCP_Net_t      *NetData  = (SBN_TCP_Net_t *)Net->ModulePvt;
 
     if (PeerData->Conn == NULL)
     {
@@ -385,21 +364,8 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
     } /* end if */
 
     SBN.PackMsg(&SendBufs[NetData->BufNum], MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Msg);
-
-    // if(MsgType != SBN_TCP_HEARTBEAT_MSG)
-    // {
-    //     printf("sbn_tcp_if.c send: MsgType = %d, MsgSz = %d, Msg = 0x", MsgType, MsgSz);
-    //     uint8_t * msg_char = (uint8_t*) Msg;
-    //     for(SBN_MsgSz_t i = 0; i < MsgSz; i++)
-    //     {
-    //         printf("%02x", (uint8_t*) msg_char[i]);
-    //     }
-    //     printf("\n");
-    // }
-
-
-    SBN_MsgSz_t sent_size = OS_write(PeerData->Conn->Socket, &SendBufs[NetData->BufNum], MsgSz + SBN_PACKED_HDR_SZ);
-    if (sent_size < MsgSz + SBN_PACKED_HDR_SZ)
+    int32 sent_size = OS_write(PeerData->Conn->Socket, &SendBufs[NetData->BufNum], MsgSz + SBN_PACKED_HDR_SZ);
+    if ((sent_size < 0) || (sent_size < MsgSz + SBN_PACKED_HDR_SZ))
     {
         EVSSendInfo(SBN_TCP_DEBUG_EID, "CPU %d failed to write, disconnected", Peer->ProcessorID);
 
@@ -422,12 +388,14 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
     OS_time_t CurrentTime;
     OS_GetLocalTime(&CurrentTime);
 
-    if (SBN_TCP_PEER_HEARTBEAT > 0 && OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastSend)) > SBN_TCP_PEER_HEARTBEAT)
+    if (SBN_TCP_PEER_HEARTBEAT > 0
+        && OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastSend)) > SBN_TCP_PEER_HEARTBEAT)
     {
         Send(Peer, SBN_TCP_HEARTBEAT_MSG, 0, NULL);
     } /* end if */
 
-    if (SBN_TCP_PEER_TIMEOUT > 0 && OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastRecv)) > SBN_TCP_PEER_TIMEOUT)
+    if (SBN_TCP_PEER_TIMEOUT > 0
+        && OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastRecv)) > SBN_TCP_PEER_TIMEOUT)
     {
         EVSSendInfo(SBN_TCP_DEBUG_EID, "CPU %d timeout, disconnected", Peer->ProcessorID);
 
@@ -437,8 +405,12 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
     return SBN_SUCCESS;
 } /* end PollPeer() */
 
-static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr,
-                         CFE_ProcessorID_t *ProcessorIDPtr, CFE_SpacecraftID_t *SpacecraftIDPtr, void *MsgBuf)
+static SBN_Status_t Recv(SBN_NetInterface_t *Net,
+                         SBN_MsgType_t      *MsgTypePtr,
+                         SBN_MsgSz_t        *MsgSzPtr,
+                         CFE_ProcessorID_t  *ProcessorIDPtr,
+                         CFE_SpacecraftID_t *SpacecraftIDPtr,
+                         void               *MsgBuf)
 {
     OS_FdSet           FdSet;
     OS_SelectTimeout_t timeout = 0;
@@ -459,7 +431,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
         {
             OS_SelectFdAdd(&FdSet, NetData->Conns[ConnID].Socket);
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     if (OS_SelectMultiple(&FdSet, NULL, timeout) != OS_SUCCESS)
     {
@@ -508,23 +480,15 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
                 else
                 {
                     return SBN_IF_EMPTY; /* wait for the complete header */
-                }                        /* end if */
-            }                            /* end if */
+                } /* end if */
+            } /* end if */
 
             /* only get here if we're recv'd the header and ready for the body */
 
-            ToRead = CFE_MAKE_BIG16(*((SBN_MsgSz_t *)&RecvBufs[Conn->BufNum])) + SBN_PACKED_HDR_SZ - Conn->RecvSz;
+            ToRead = CFE_MAKE_BIG32(*((SBN_MsgSz_t *)&RecvBufs[Conn->BufNum])) + SBN_PACKED_HDR_SZ - Conn->RecvSz;
             if (ToRead)
             {
                 Received = OS_read(Conn->Socket, (char *)&RecvBufs[Conn->BufNum] + Conn->RecvSz, ToRead);
-
-                //printf("sbn_tcp_if: Recv: RecvBufs: 0x");
-                //uint8_t * read_char = (uint8_t*) RecvBufs;
-                //for(SBN_MsgSz_t i = 0; i < *MsgSzPtr; i++)
-                //{
-                //    printf("%02x", (uint8_t*) read_char[i]);
-                //}
-                //printf("\n");
 
                 if (Received <= 0)
                 {
@@ -544,22 +508,15 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
                 if (Received < ToRead)
                 {
                     return SBN_IF_EMPTY; /* wait for the complete body */
-                }                        /* end if */
-            }                            /* end if */
+                } /* end if */
+            } /* end if */
 
             /* we have the complete body, decode! */
-            if (SBN.UnpackMsg(&RecvBufs[Conn->BufNum], MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, MsgBuf) == false)
+            if (SBN.UnpackMsg(&RecvBufs[Conn->BufNum], MsgSzPtr, MsgTypePtr, ProcessorIDPtr, SpacecraftIDPtr, MsgBuf)
+                == false)
             {
                 return SBN_ERROR;
             } /* end if */
-              
-            // printf("sbn_tcp_if.c Recv: MsgType = %d, MsgSz = %d, Msg = 0x", *MsgTypePtr, *MsgSzPtr);
-            // uint8_t * msg_char = (uint8_t*) MsgBuf;
-            // for(SBN_MsgSz_t i = 0; i < *MsgSzPtr; i++)
-            // {
-            //     printf("%02x", (uint8_t*) msg_char[i]);
-            // }
-            // printf("\n");
 
             if (!Conn->PeerInterface)
             {
@@ -582,13 +539,13 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
 
                         break;
                     } /* end if */
-                }     /* end for */
-            }         /* end if */
+                } /* end for */
+            } /* end if */
 
             Conn->ReceivingBody = false;
             Conn->RecvSz        = 0;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     return SBN_SUCCESS;
 } /* end Recv() */
@@ -604,7 +561,7 @@ static SBN_Status_t UnloadNet(SBN_NetInterface_t *Net)
 {
     SBN_TCP_Net_t *NetData = (SBN_TCP_Net_t *)Net->ModulePvt;
 
-    if (NetData->Socket)
+    if (OS_ObjectIdDefined(NetData->Socket))
     {
         OS_close(NetData->Socket);
     } /* end if */
@@ -618,5 +575,5 @@ static SBN_Status_t UnloadNet(SBN_NetInterface_t *Net)
     return SBN_SUCCESS;
 } /* end UnloadNet() */
 
-SBN_IfOps_t SBN_TCP_Ops = {Init, InitNet, InitPeer, LoadNet,   LoadPeer,  PollPeer,
-                           Send, NULL,    Recv,     UnloadNet, UnloadPeer};
+SBN_IfOps_t SBN_TCP_Ops = { Init, InitNet, InitPeer, LoadNet,   LoadPeer,  PollPeer,
+                            Send, NULL,    Recv,     UnloadNet, UnloadPeer };

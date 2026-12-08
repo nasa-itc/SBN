@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_interfaces.h"
 #include "sbn_f_ccsds_end_events.h"
 #include "cfe.h"
@@ -30,7 +48,7 @@ static SBN_Status_t End(void *Msg, SBN_Filter_Ctx_t *Context)
             SubSeconds        = CFE_MAKE_BIG32(SubSeconds);
             CCSDS_WR_SEC_HDR_SUBSEC(TlmPktPtr->Sec, SubSeconds);
         } /* end if */
-    }     /* end if */
+    } /* end if */
 
     return SBN_SUCCESS;
 } /* SBN_F_CCSDS_End() */
@@ -49,4 +67,4 @@ static CFE_Status_t Init(int Version, CFE_EVS_EventID_t BaseEID)
     return CFE_SUCCESS;
 } /* end Init() */
 
-SBN_FilterInterface_t SBN_F_CCSDS_End = {Init, End, End, NULL};
+SBN_FilterInterface_t SBN_F_CCSDS_End = { Init, End, End, NULL };

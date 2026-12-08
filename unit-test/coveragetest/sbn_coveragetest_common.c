@@ -1,12 +1,33 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_coveragetest_common.h"
 
-int32 UT_CheckEvent_Hook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context,
-                         va_list va)
+int32 UT_CheckEvent_Hook(void                   *UserObj,
+                         int32                   StubRetcode,
+                         uint32                  CallCount,
+                         const UT_StubContext_t *Context,
+                         va_list                 va)
 {
     UT_CheckEvent_t *State = UserObj;
     char             TestText[CFE_MISSION_EVS_MAX_MESSAGE_LENGTH];
     uint16           EventId;
-    const char *     Spec;
+    const char      *Spec;
 
     /*
      * The CFE_EVS_SendEvent stub passes the EventID as the
@@ -81,8 +102,12 @@ SBN_Status_t InitPeer_Nominal(SBN_PeerInterface_t *Peer)
     return SBN_SUCCESS;
 } /* end InitPeer_Nominal() */
 
-SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr,
-                                 CFE_ProcessorID_t *ProcessorIDPtr, void *PayloadBuffer)
+SBN_Status_t RecvFromNet_Nominal(SBN_NetInterface_t *Net,
+                                 SBN_MsgType_t      *MsgTypePtr,
+                                 SBN_MsgSz_t        *MsgSzPtr,
+                                 CFE_ProcessorID_t  *ProcessorIDPtr,
+                                 CFE_SpacecraftID_t *SpacecraftIDPtr,
+                                 void               *PayloadBuffer)
 {
     *ProcessorIDPtr = 1235;
 
@@ -119,17 +144,17 @@ SBN_Status_t Send_Err(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgS
     return SBN_ERROR;
 } /* end Send_Err() */
 
-SBN_IfOps_t IfOps = {.InitModule   = ProtoInitModule_Nominal,
-                     .InitNet      = InitNet_Nominal,
-                     .InitPeer     = InitPeer_Nominal,
-                     .LoadNet      = LoadNet_Nominal,
-                     .LoadPeer     = LoadPeer_Nominal,
-                     .PollPeer     = PollPeer_Nominal,
-                     .Send         = Send_Nominal,
-                     .RecvFromPeer = NULL,
-                     .RecvFromNet  = RecvFromNet_Nominal,
-                     .UnloadNet    = UnloadNet_Nominal,
-                     .UnloadPeer   = UnloadPeer_Nominal}; /* end IfOps */
+SBN_IfOps_t IfOps = { .InitModule   = ProtoInitModule_Nominal,
+                      .InitNet      = InitNet_Nominal,
+                      .InitPeer     = InitPeer_Nominal,
+                      .LoadNet      = LoadNet_Nominal,
+                      .LoadPeer     = LoadPeer_Nominal,
+                      .PollPeer     = PollPeer_Nominal,
+                      .Send         = Send_Nominal,
+                      .RecvFromPeer = NULL,
+                      .RecvFromNet  = RecvFromNet_Nominal,
+                      .UnloadNet    = UnloadNet_Nominal,
+                      .UnloadPeer   = UnloadPeer_Nominal }; /* end IfOps */
 
 SBN_IfOps_t *IfOpsPtr = &IfOps;
 
@@ -138,10 +163,10 @@ SBN_Status_t FilterInitModule_Nominal(int FilterVersion, CFE_EVS_EventID_t BaseE
     return SBN_SUCCESS;
 } /* end InitFilterModule() */
 
-SBN_FilterInterface_t FilterInterface = {.InitModule = FilterInitModule_Nominal,
-                                         .FilterRecv = NULL,
-                                         .FilterSend = NULL,
-                                         .RemapMID   = NULL}; /* end FilterInterface */
+SBN_FilterInterface_t FilterInterface = { .InitModule = FilterInitModule_Nominal,
+                                          .FilterRecv = NULL,
+                                          .FilterSend = NULL,
+                                          .RemapMID   = NULL }; /* end FilterInterface */
 
 SBN_FilterInterface_t *FilterInterfacePtr = &FilterInterface;
 
@@ -153,9 +178,9 @@ SBN_ConfTbl_t NominalTbl = {.ProtocolModules = {{.Name        = "UDP",
                                                  .BaseEID     = 0x0100}},
                             .ProtocolCnt     = 1,
                             .FilterModules   = {{.Name        = "CCSDS Endian",
-                                               .LibFileName = "/cf/sbn_f_ccsds_end.so",
-                                               .LibSymbol   = "SBN_F_CCSDS_End",
-                                               .BaseEID     = 0x1000}},
+                                                 .LibFileName = "/cf/sbn_f_ccsds_end.so",
+                                                 .LibSymbol   = "SBN_F_CCSDS_End",
+                                                 .BaseEID     = 0x1000}},
                             .FilterCnt       = 1,
 
                             .Peers =
@@ -184,7 +209,7 @@ SBN_ConfTbl_t *NominalTblPtr = &NominalTbl;
 /********************************** globals ************************************/
 CFE_ProcessorID_t    ProcessorID  = 1234;
 CFE_SpacecraftID_t   SpacecraftID = 5678;
-SBN_NetInterface_t * NetPtr       = NULL;
+SBN_NetInterface_t  *NetPtr       = NULL;
 SBN_PeerInterface_t *PeerPtr      = NULL;
 
 /* SBN tries to look up the symbol of the protocol or filter module using OS_SymbolLookup, if it
@@ -194,8 +219,8 @@ SBN_PeerInterface_t *PeerPtr      = NULL;
  */
 int32 SymLookHook(void *UserObj, int32 StubRetcode, uint32 CallCount, const UT_StubContext_t *Context)
 {
-    static char LastSeen[32] = {0};
-    char *      SymbolName   = (char *)Context->ArgPtr[1];
+    static char LastSeen[32] = { 0 };
+    char       *SymbolName   = (char *)Context->ArgPtr[1];
 
     /* this forces the LoadConf_Module() function to call ModuleLoad */
 

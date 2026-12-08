@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_udp_events.h"
 #include "sbn_udp_if.h"
 #include "sbn_platform_cfg.h"
@@ -39,7 +57,7 @@ static SBN_Status_t Init(int Version, CFE_EVS_EventID_t BaseEID, SBN_ProtocolOut
 /**
  * Initializes an UDP host.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Net Network interface information for the peer
  * @return SBN_SUCCESS on success, error code otherwise
  */
 static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
@@ -47,7 +65,7 @@ static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
     SBN_UDP_Net_t *NetData = (SBN_UDP_Net_t *)Net->ModulePvt;
 
     OS_SockAddr_t LOCAL_ADDR;
-    uint16 Port;
+    uint16        Port;
     OS_SocketAddrInit(&LOCAL_ADDR, OS_SocketDomain_INET);
     OS_SocketAddrFromString(&LOCAL_ADDR, "0.0.0.0");
     OS_SocketAddrGetPort(&Port, &NetData->Addr);
@@ -63,8 +81,10 @@ static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
 
     if (OS_SocketBind(NetData->Socket, &LOCAL_ADDR) != OS_SUCCESS)
     {
-        EVSSendErr(SBN_UDP_SOCK_EID, "bind call failed (NetData=0x%lx, Socket=%d)", (long unsigned int)NetData,
-                   NetData->Socket);
+        EVSSendErr(SBN_UDP_SOCK_EID,
+                   "bind call failed (NetData=0x%lx, Socket=%ld)",
+                   (long unsigned int)NetData,
+                   OS_ObjectIdToInteger(NetData->Socket));
         return SBN_ERROR;
     } /* end if */
 
@@ -75,7 +95,7 @@ static SBN_Status_t InitNet(SBN_NetInterface_t *Net)
  * Initializes an UDP host or peer data struct depending on the
  * CPU name.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Peer Data structure containing the peer information
  * @return SBN_SUCCESS on success, error code otherwise
  */
 static SBN_Status_t InitPeer(SBN_PeerInterface_t *Peer)
@@ -152,19 +172,21 @@ static SBN_Status_t LoadPeer(SBN_PeerInterface_t *Peer, const char *Address)
 {
     SBN_UDP_Peer_t *PeerData = (SBN_UDP_Peer_t *)Peer->ModulePvt;
 
-    EVSSendInfo(SBN_UDP_CONFIG_EID, "configuring peer (SC=%d, CPU=%d, Address=%s)",
-        Peer->SpacecraftID,
-        Peer->ProcessorID,
-        Address);
+    EVSSendInfo(SBN_UDP_CONFIG_EID,
+                "configuring peer (SC=%d, CPU=%d, Address=%s)",
+                Peer->SpacecraftID,
+                Peer->ProcessorID,
+                Address);
 
     SBN_Status_t Status = ConfAddr(&PeerData->Addr, Address);
 
     if (Status == SBN_SUCCESS)
     {
-      EVSSendInfo(SBN_UDP_CONFIG_EID, "configured peer (SC=%d, CPU=%d, Address=%s)",
-          Peer->SpacecraftID,
-          Peer->ProcessorID,
-          Address);
+        EVSSendInfo(SBN_UDP_CONFIG_EID,
+                    "configured peer (SC=%d, CPU=%d, Address=%s)",
+                    Peer->SpacecraftID,
+                    Peer->ProcessorID,
+                    Address);
     } /* end if */
 
     return Status;
@@ -196,27 +218,27 @@ static SBN_Status_t PollPeer(SBN_PeerInterface_t *Peer)
     }
     else
     {
-        if (Peer->ProcessorID != CFE_PSP_GetProcessorId() &&
-            Peer->SpacecraftID != CFE_PSP_GetSpacecraftId() &&
-            OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastSend)) > SBN_UDP_ANNOUNCE_TIMEOUT)
+        if (Peer->ProcessorID != CFE_PSP_GetProcessorId() && Peer->SpacecraftID != CFE_PSP_GetSpacecraftId()
+            && OS_TimeGetTotalSeconds(OS_TimeSubtract(CurrentTime, Peer->LastSend)) > SBN_UDP_ANNOUNCE_TIMEOUT)
         {
             OS_GetLocalTime(&Peer->LastSend);
             EVSSendInfo(SBN_UDP_DEBUG_EID, "announce to peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
             return SBN.SendNetMsg(SBN_UDP_ANNOUNCE_MSG, 0, NULL, Peer);
         } /* end if */
-    }     /* end if */
+    } /* end if */
 
     return SBN_SUCCESS;
 } /* end PollPeer() */
 
 static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload)
 {
-    int32 BufSz = MsgSz + SBN_PACKED_HDR_SZ, SentSz = 0;
-    uint8 Buf[BufSz];
+    size_t BufSz  = MsgSz + SBN_PACKED_HDR_SZ;
+    int32  SentSz = 0;
+    uint8  Buf[BufSz];
 
-    SBN_UDP_Peer_t *    PeerData = (SBN_UDP_Peer_t *)Peer->ModulePvt;
+    SBN_UDP_Peer_t     *PeerData = (SBN_UDP_Peer_t *)Peer->ModulePvt;
     SBN_NetInterface_t *Net      = Peer->Net;
-    SBN_UDP_Net_t *     NetData  = (SBN_UDP_Net_t *)Net->ModulePvt;
+    SBN_UDP_Net_t      *NetData  = (SBN_UDP_Net_t *)Net->ModulePvt;
 
     SBN.PackMsg(Buf, MsgSz, MsgType, CFE_PSP_GetProcessorId(), CFE_PSP_GetSpacecraftId(), Payload);
 
@@ -229,9 +251,11 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
 
     SentSz = OS_SocketSendTo(NetData->Socket, Buf, BufSz, &PeerData->Addr);
 
-    if (SentSz < BufSz)
+    if ((SentSz < 0) || (SentSz < BufSz))
     {
-        EVSSendErr(SBN_UDP_SOCK_EID, "incomplete socket send, tried to send %d bytes, returned %d", (int)BufSz,
+        EVSSendErr(SBN_UDP_SOCK_EID,
+                   "incomplete socket send, tried to send %d bytes, returned %d",
+                   (int)BufSz,
                    (int)SentSz);
         return SBN_ERROR;
     }
@@ -245,8 +269,12 @@ static SBN_Status_t Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_M
  * from all peers but that's ok, I just inject them into the SB and all is
  * good!
  */
-static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr,
-                         CFE_ProcessorID_t *ProcessorIDPtr, CFE_SpacecraftID_t *SpacecraftIDPtr, void *Payload)
+static SBN_Status_t Recv(SBN_NetInterface_t *Net,
+                         SBN_MsgType_t      *MsgTypePtr,
+                         SBN_MsgSz_t        *MsgSzPtr,
+                         CFE_ProcessorID_t  *ProcessorIDPtr,
+                         CFE_SpacecraftID_t *SpacecraftIDPtr,
+                         void               *Payload)
 {
     uint8 RecvBuf[SBN_MAX_PACKED_MSG_SZ];
 
@@ -257,13 +285,12 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
     uint32 StateFlags = OS_STREAM_STATE_READABLE;
 
     /* polling uses select, otherwise drop through to block on read for task */
-    if(!(Net->TaskFlags & SBN_TASK_RECV)
-        && (OS_SelectSingle(NetData->Socket, &StateFlags, 0) != OS_SUCCESS
-        || !(StateFlags & OS_STREAM_STATE_READABLE)))
+    if (!(Net->TaskFlags & SBN_TASK_RECV)
+        && (OS_SelectSingle(NetData->Socket, &StateFlags, 0) != OS_SUCCESS || !(StateFlags & OS_STREAM_STATE_READABLE)))
     {
         /* nothing to receive */
         return SBN_IF_EMPTY;
-    }/* end if */
+    } /* end if */
 
     int Received = OS_SocketRecvFrom(NetData->Socket, (char *)&RecvBuf, CFE_MISSION_SB_MAX_SB_MSG_SIZE, NULL, OS_PEND);
 
@@ -284,7 +311,7 @@ static SBN_Status_t Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN
     SBN_PeerInterface_t *Peer = SBN.GetPeer(Net, *ProcessorIDPtr, *SpacecraftIDPtr);
     if (Peer == NULL)
     {
-        EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: SBN UDP Recv: unknown peer %d:%d", *SpacecraftIDPtr, *ProcessorIDPtr);
+        EVSSendErr(SBN_UDP_DEBUG_EID, "ERROR: unknown peer %d:%d", *SpacecraftIDPtr, *ProcessorIDPtr);
         return SBN_ERROR;
     } /* end if */
 
@@ -325,16 +352,19 @@ static SBN_Status_t UnloadNet(SBN_NetInterface_t *Net)
     SBN_PeerIdx_t PeerIdx = 0;
     for (PeerIdx = 0; PeerIdx < Net->PeerCnt; PeerIdx++)
     {
-        if(UnloadPeer(&Net->Peers[PeerIdx]) != SBN_SUCCESS) {
-          EVSSendInfo(SBN_UDP_DEBUG_EID, "failed to unload peer: %d\n", PeerIdx);
-	  Status = SBN_ERROR;
-	} else {
-          EVSSendInfo(SBN_UDP_DEBUG_EID, "unloaded peer: %d\n", PeerIdx);
+        if (UnloadPeer(&Net->Peers[PeerIdx]) != SBN_SUCCESS)
+        {
+            EVSSendInfo(SBN_UDP_DEBUG_EID, "failed to unload peer: %d\n", PeerIdx);
+            Status = SBN_ERROR;
+        }
+        else
+        {
+            EVSSendInfo(SBN_UDP_DEBUG_EID, "unloaded peer: %d\n", PeerIdx);
         }
     } /* end if */
 
     return Status;
 } /* end UnloadNet() */
 
-SBN_IfOps_t SBN_UDP_Ops = {Init, InitNet, InitPeer, LoadNet,   LoadPeer,  PollPeer,
-                           Send, NULL,    Recv,     UnloadNet, UnloadPeer};
+SBN_IfOps_t SBN_UDP_Ops = { Init, InitNet, InitPeer, LoadNet,   LoadPeer,  PollPeer,
+                            Send, NULL,    Recv,     UnloadNet, UnloadPeer };

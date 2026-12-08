@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include <string.h>
 #include <stdio.h>
 #include <stdbool.h>
@@ -12,8 +30,8 @@
  */
 static void InitializePeerCounters(SBN_PeerInterface_t *Peer)
 {
-    Peer->LastSend   = (OS_time_t) {0};
-    Peer->LastRecv   = (OS_time_t) {0};
+    Peer->LastSend   = (OS_time_t) { 0 };
+    Peer->LastRecv   = (OS_time_t) { 0 };
     Peer->SendCnt    = 0;
     Peer->RecvCnt    = 0;
     Peer->SendErrCnt = 0;
@@ -39,7 +57,7 @@ void SBN_InitializeCounters(void)
             SBN_PeerInterface_t *Peer = &Net->Peers[PeerIdx];
             InitializePeerCounters(Peer);
         } /* end for */
-    }     /* end for */
+    } /* end for */
 } /* end SBN_InitializeCounters */
 
 /************************************************************************/
@@ -53,20 +71,16 @@ void SBN_InitializeCounters(void)
 **  \par Assumptions, External Events, and Notes:
 **       None
 **
-**  \param [in]   msg           A #CFE_MSG_Message_t pointer that
+**  \param [in]   MsgPtr        A #CFE_MSG_Message_t pointer that
 **                              references the software bus message
 **
 **  \param [in]   ExpectedLen   The expected length of the message
 **                              based upon the command code.
 **
-**  @param [in]   name          Text name of the message expected.
+**  @param [in]   MsgName       Text name of the message expected.
 **
-**  \returns
-**  \retstmt Returns true if the length is as expected      \endcode
-**  \retstmt Returns false if the length is not as expected \endcode
-**  \endreturns
-**
-**  \sa #SBN_LEN_EID
+**  \retval true The length is as expected.
+**  \retval false The length is not as expected.
 **
 *************************************************************************/
 static bool VerifyMsgLen(CFE_MSG_Message_t *MsgPtr, uint16 ExpectedLen, const char *MsgName)
@@ -74,7 +88,7 @@ static bool VerifyMsgLen(CFE_MSG_Message_t *MsgPtr, uint16 ExpectedLen, const ch
     CFE_MSG_Size_t    ActualLen = 0;
     CFE_MSG_FcnCode_t FcnCode   = 0;
 
-    if(CFE_MSG_GetSize(MsgPtr, &ActualLen) != CFE_SUCCESS)
+    if (CFE_MSG_GetSize(MsgPtr, &ActualLen) != CFE_SUCCESS)
     {
         EVSSendErr(SBN_CMD_EID, "invalid hk message (Name=%s)", MsgName);
         return false;
@@ -82,7 +96,7 @@ static bool VerifyMsgLen(CFE_MSG_Message_t *MsgPtr, uint16 ExpectedLen, const ch
 
     if (ExpectedLen != ActualLen)
     {
-        if(CFE_MSG_GetFcnCode(MsgPtr, &FcnCode) != CFE_SUCCESS)
+        if (CFE_MSG_GetFcnCode(MsgPtr, &FcnCode) != CFE_SUCCESS)
         {
             EVSSendErr(SBN_CMD_EID, "unable to get FcnCode (Name=%s)", MsgName);
             return false;
@@ -97,15 +111,24 @@ static bool VerifyMsgLen(CFE_MSG_Message_t *MsgPtr, uint16 ExpectedLen, const ch
             EVSSendErr(SBN_CMD_EID,
                        "invalid hk message length (Name=%s ID=0x%04X "
                        "CC=%d Len=%d Expected=%d)",
-                       MsgName, FcnCode, (int)FcnCode, (int)ActualLen, (int)ExpectedLen);
+                       MsgName,
+                       FcnCode,
+                       (int)FcnCode,
+                       (int)ActualLen,
+                       (int)ExpectedLen);
         }
         else
         {
             /*
             ** All other cases, increment error counter
             */
-            EVSSendErr(SBN_CMD_EID, "invalid message length (Name=%s ID=0x%04X CC=%d Len=%d Expected=%d)", MsgName,
-                       FcnCode, (int)FcnCode, (int)ActualLen, (int)ExpectedLen);
+            EVSSendErr(SBN_CMD_EID,
+                       "invalid message length (Name=%s ID=0x%04X CC=%d Len=%d Expected=%d)",
+                       MsgName,
+                       FcnCode,
+                       (int)FcnCode,
+                       (int)ActualLen,
+                       (int)ExpectedLen);
 
             SBN.CmdErrCnt++;
         } /* end if */
@@ -128,7 +151,7 @@ static bool VerifyMsgLen(CFE_MSG_Message_t *MsgPtr, uint16 ExpectedLen, const ch
 **  \param [in]   MsgPtr A #CFE_MSG_Message_t pointer that
 **                       references the software bus message
 **
-**  \sa #SBN_RESET_CC
+**  \sa #SBN_NOOP_CC
 **
 *************************************************************************/
 static void NoopCmd(CFE_MSG_Message_t *MsgPtr)
@@ -139,7 +162,6 @@ static void NoopCmd(CFE_MSG_Message_t *MsgPtr)
         return;
     } /* end if */
 
-    // EVSSendDbg(SBN_CMD_EID, "no-op command");
     EVSSendInfo(SBN_CMD_EID, "no-op command");
 
     SBN.CmdCnt++;
@@ -164,7 +186,7 @@ static void NoopCmd(CFE_MSG_Message_t *MsgPtr)
 **  \param [in]   MsgPtr A #CFE_MSG_Message_t pointer that
 **                       references the software bus message
 **
-**  \sa #SBN_RESET_CC
+**  \sa #SBN_HK_RESET_CC
 **
 *************************************************************************/
 static void HKResetCmd(CFE_MSG_Message_t *MsgPtr)
@@ -194,7 +216,7 @@ static void HKResetCmd(CFE_MSG_Message_t *MsgPtr)
 **  \param [in]   MsgPtr A #CFE_MSG_Message_t pointer that
 **                       references the software bus message
 **
-**  \sa #SBN_RESET_PEER_CC
+**  \sa #SBN_HK_RESET_PEER_CC
 **
 *************************************************************************/
 static void HKResetPeerCmd(CFE_MSG_Message_t *MsgPtr)
@@ -249,13 +271,20 @@ static void HKCmd(CFE_MSG_Message_t *MsgPtr)
         return;
     } /* end if */
 
-    EVSSendInfo(SBN_CMD_EID, "hk command");
+    EVSSendDbg(SBN_CMD_EID, "hk command");
 
-    uint8  HKBuf[SBN_HK_LEN];
-    CFE_MSG_Message_t *HKMsg = (CFE_MSG_Message_t *)HKBuf;
-    Pack_t Pack;
+    uint8                 HKBuf[SBN_HK_LEN];
+    CFE_MSG_Message_t    *HKMsg = (CFE_MSG_Message_t *)HKBuf;
+    Pack_t                Pack;
+    static CFE_SB_MsgId_t HK_TLM_MID = CFE_SB_MSGID_RESERVED;
 
-    CFE_MSG_Init(HKMsg, CFE_SB_ValueToMsgId(SBN_HK_TLM_MID), SBN_HK_LEN);
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(HK_TLM_MID))
+    {
+        HK_TLM_MID = CFE_SB_ValueToMsgId(SBN_HK_TLM_MID);
+    }
+
+    CFE_MSG_Init(HKMsg, HK_TLM_MID, SBN_HK_LEN);
 
     Pack_Init(&Pack, HKBuf + sizeof(CFE_MSG_TelemetryHeader_t), SBN_HK_LEN - sizeof(CFE_MSG_TelemetryHeader_t), 1);
 
@@ -301,11 +330,18 @@ static void HKNetCmd(CFE_MSG_Message_t *MsgPtr)
 
     EVSSendInfo(SBN_CMD_EID, "hk command, net=%d", NetIdx);
 
-    uint8  HKBuf[SBN_HKNET_LEN];
-    CFE_MSG_Message_t *HKMsg = (CFE_MSG_Message_t *)HKBuf;
-    Pack_t Pack;
+    uint8                 HKBuf[SBN_HKNET_LEN];
+    CFE_MSG_Message_t    *HKMsg = (CFE_MSG_Message_t *)HKBuf;
+    Pack_t                Pack;
+    static CFE_SB_MsgId_t HKNET_TLM_MID = CFE_SB_MSGID_RESERVED;
 
-    CFE_MSG_Init(HKMsg, CFE_SB_ValueToMsgId(SBN_HKNET_TLM_MID), SBN_HKNET_LEN);
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(HKNET_TLM_MID))
+    {
+        HKNET_TLM_MID = CFE_SB_ValueToMsgId(SBN_HKNET_TLM_MID);
+    }
+
+    CFE_MSG_Init(HKMsg, HKNET_TLM_MID, SBN_HKNET_LEN);
 
     Pack_Init(&Pack, HKBuf + sizeof(CFE_MSG_TelemetryHeader_t), SBN_HKNET_LEN - sizeof(CFE_MSG_TelemetryHeader_t), 1);
 
@@ -350,7 +386,10 @@ static void HKPeerCmd(CFE_MSG_Message_t *MsgPtr)
 
     if (PeerIdx > SBN.Nets[NetIdx].PeerCnt)
     {
-        EVSSendErr(SBN_CMD_EID, "Invalid PeerIdx (NetIdx=%d PeerIdx=%d, max is %d)", NetIdx, PeerIdx,
+        EVSSendErr(SBN_CMD_EID,
+                   "Invalid PeerIdx (NetIdx=%d PeerIdx=%d, max is %d)",
+                   NetIdx,
+                   PeerIdx,
                    SBN.Nets[NetIdx].PeerCnt - 1);
         return;
     } /* end if */
@@ -359,11 +398,18 @@ static void HKPeerCmd(CFE_MSG_Message_t *MsgPtr)
 
     EVSSendInfo(SBN_CMD_EID, "hk command, net=%d, peer=%d", NetIdx, PeerIdx);
 
-    uint8  HKBuf[SBN_HKPEER_LEN];
-    CFE_MSG_Message_t *HKMsg = (CFE_MSG_Message_t *)HKBuf;
-    Pack_t Pack;
+    uint8                 HKBuf[SBN_HKPEER_LEN];
+    CFE_MSG_Message_t    *HKMsg = (CFE_MSG_Message_t *)HKBuf;
+    Pack_t                Pack;
+    static CFE_SB_MsgId_t HKPEER_TLM_MID = CFE_SB_MSGID_RESERVED;
 
-    CFE_MSG_Init(HKMsg, CFE_SB_ValueToMsgId(SBN_HKPEER_TLM_MID), SBN_HKPEER_LEN);
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(HKPEER_TLM_MID))
+    {
+        HKPEER_TLM_MID = CFE_SB_ValueToMsgId(SBN_HKPEER_TLM_MID);
+    }
+
+    CFE_MSG_Init(HKMsg, HKPEER_TLM_MID, SBN_HKPEER_LEN);
 
     Pack_Init(&Pack, HKBuf + sizeof(CFE_MSG_TelemetryHeader_t), SBN_HKPEER_LEN - sizeof(CFE_MSG_TelemetryHeader_t), 1);
 
@@ -392,7 +438,7 @@ static void HKPeerCmd(CFE_MSG_Message_t *MsgPtr)
  *  \param [in]   MsgPtr A #CFE_MSG_Message_t pointer that
  *                       references the software bus message
  *
- *  \sa #SBN_MYSUBS_CC
+ *  \sa #SBN_HK_MYSUBS_CC
  */
 static void MySubsCmd(CFE_MSG_Message_t *MsgPtr)
 {
@@ -403,13 +449,23 @@ static void MySubsCmd(CFE_MSG_Message_t *MsgPtr)
 
     EVSSendInfo(SBN_CMD_EID, "hk subs command");
 
-    uint8  HKBuf[SBN_HKMYSUBS_LEN];
-    CFE_MSG_Message_t *HKMsg = (CFE_MSG_Message_t *)HKBuf;
-    Pack_t Pack;
+    uint8                 HKBuf[SBN_HKMYSUBS_LEN];
+    CFE_MSG_Message_t    *HKMsg = (CFE_MSG_Message_t *)HKBuf;
+    Pack_t                Pack;
+    static CFE_SB_MsgId_t HKMYSUBS_TLM_MID = CFE_SB_MSGID_RESERVED;
 
-    CFE_MSG_Init(HKMsg, CFE_SB_ValueToMsgId(SBN_HKMYSUBS_TLM_MID), SBN_HKMYSUBS_LEN);
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(HKMYSUBS_TLM_MID))
+    {
+        HKMYSUBS_TLM_MID = CFE_SB_ValueToMsgId(SBN_HKMYSUBS_TLM_MID);
+    }
 
-    Pack_Init(&Pack, HKBuf + sizeof(CFE_MSG_TelemetryHeader_t), SBN_HKMYSUBS_LEN - sizeof(CFE_MSG_TelemetryHeader_t), 1);
+    CFE_MSG_Init(HKMsg, HKMYSUBS_TLM_MID, SBN_HKMYSUBS_LEN);
+
+    Pack_Init(&Pack,
+              HKBuf + sizeof(CFE_MSG_TelemetryHeader_t),
+              SBN_HKMYSUBS_LEN - sizeof(CFE_MSG_TelemetryHeader_t),
+              1);
 
     Pack_UInt8(&Pack, SBN_HK_MYSUBS_CC);
     Pack_UInt16(&Pack, SBN.SubCnt);
@@ -435,12 +491,16 @@ static void MySubsCmd(CFE_MSG_Message_t *MsgPtr)
  */
 static void ReloadTblCmd(CFE_MSG_Message_t *MsgPtr)
 {
-    if (!VerifyMsgLen(MsgPtr, sizeof(CFE_MSG_CommandHeader_t), "reloadtbl"))
+    if (VerifyMsgLen(MsgPtr, sizeof(CFE_MSG_CommandHeader_t), "reloadtbl"))
     {
         EVSSendInfo(SBN_CMD_EID, "reload tbl command");
         SBN_ReloadConfTbl();
-    } else {
-        EVSSendErr(SBN_CMD_EID, "Recevied tbl reload command, but message was wrong size. This command should only be triggered from the TBL service, itself, and not called directly.");
+    }
+    else
+    {
+        EVSSendErr(SBN_CMD_EID,
+                   "Recevied tbl reload command, but message was wrong size. This command should only be "
+                   "triggered from the TBL service, itself, and not called directly.");
     }
     return;
 }
@@ -454,7 +514,7 @@ static void ReloadTblCmd(CFE_MSG_Message_t *MsgPtr)
 **  \param [in]   MsgPtr   A #CFE_MSG_Message_t pointer that
 **                         references the software bus message
 **
-**  \sa #SBN_MYSUBS_CC
+**  \sa #SBN_HK_MYSUBS_CC
 **
 *************************************************************************/
 static void PeerSubsCmd(CFE_MSG_Message_t *MsgPtr)
@@ -476,7 +536,10 @@ static void PeerSubsCmd(CFE_MSG_Message_t *MsgPtr)
 
     if (PeerIdx >= SBN.Nets[NetIdx].PeerCnt)
     {
-        EVSSendErr(SBN_CMD_EID, "Invalid PeerIdx (NetIdx=%d PeerIdx=%d, max is %d)", NetIdx, PeerIdx,
+        EVSSendErr(SBN_CMD_EID,
+                   "Invalid PeerIdx (NetIdx=%d PeerIdx=%d, max is %d)",
+                   NetIdx,
+                   PeerIdx,
                    SBN.Nets[NetIdx].PeerCnt - 1);
         return;
     } /* end if */
@@ -485,13 +548,23 @@ static void PeerSubsCmd(CFE_MSG_Message_t *MsgPtr)
 
     SBN_PeerInterface_t *Peer = &SBN.Nets[NetIdx].Peers[PeerIdx];
 
-    uint8  HKBuf[SBN_HKPEERSUBS_LEN];
-    CFE_MSG_Message_t *HKMsg = (CFE_MSG_Message_t *)HKBuf;
-    Pack_t Pack;
+    uint8                 HKBuf[SBN_HKPEERSUBS_LEN];
+    CFE_MSG_Message_t    *HKMsg = (CFE_MSG_Message_t *)HKBuf;
+    Pack_t                Pack;
+    static CFE_SB_MsgId_t HKPEERSUBS_TLM_MID = CFE_SB_MSGID_RESERVED;
 
-    CFE_MSG_Init(HKMsg, CFE_SB_ValueToMsgId(SBN_HKPEERSUBS_TLM_MID), SBN_HKPEERSUBS_LEN);
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(HKPEERSUBS_TLM_MID))
+    {
+        HKPEERSUBS_TLM_MID = CFE_SB_ValueToMsgId(SBN_HKPEERSUBS_TLM_MID);
+    }
 
-    Pack_Init(&Pack, HKBuf + sizeof(CFE_MSG_TelemetryHeader_t), SBN_HKPEERSUBS_LEN - sizeof(CFE_MSG_TelemetryHeader_t), 1);
+    CFE_MSG_Init(HKMsg, HKPEERSUBS_TLM_MID, SBN_HKPEERSUBS_LEN);
+
+    Pack_Init(&Pack,
+              HKBuf + sizeof(CFE_MSG_TelemetryHeader_t),
+              SBN_HKPEERSUBS_LEN - sizeof(CFE_MSG_TelemetryHeader_t),
+              1);
 
     Pack_UInt8(&Pack, SBN_HK_PEERSUBS_CC);
     Pack_UInt16(&Pack, NetIdx);
@@ -518,8 +591,15 @@ static void PeerSubsCmd(CFE_MSG_Message_t *MsgPtr)
 /*******************************************************************/
 void SBN_HandleCommand(CFE_MSG_Message_t *MsgPtr)
 {
-    CFE_SB_MsgId_t    MsgId;
-    CFE_MSG_FcnCode_t FcnCode = 0;
+    CFE_SB_MsgId_t        MsgId;
+    CFE_MSG_FcnCode_t     FcnCode = 0;
+    static CFE_SB_MsgId_t CMD_MID = CFE_SB_MSGID_RESERVED;
+
+    /* cache the local MID Values here, this avoids repeat lookups */
+    if (!CFE_SB_IsValidMsgId(CMD_MID))
+    {
+        CMD_MID = CFE_SB_ValueToMsgId(SBN_CMD_MID);
+    }
 
     if (CFE_MSG_GetMsgId(MsgPtr, &MsgId) != CFE_SUCCESS)
     {
@@ -528,14 +608,14 @@ void SBN_HandleCommand(CFE_MSG_Message_t *MsgPtr)
         return;
     }
 
-    if (!CFE_SB_MsgId_Equal(MsgId, CFE_SB_ValueToMsgId(SBN_CMD_MID)))
+    if (!CFE_SB_MsgId_Equal(MsgId, CMD_MID))
     {
         SBN.CmdErrCnt++;
         EVSSendErr(SBN_CMD_EID, "invalid command pipe MsgId");
         return;
     } /* end if */
 
-    if(CFE_MSG_GetFcnCode(MsgPtr, &FcnCode) != CFE_SUCCESS)
+    if (CFE_MSG_GetFcnCode(MsgPtr, &FcnCode) != CFE_SUCCESS)
     {
         SBN.CmdErrCnt++;
         EVSSendErr(SBN_CMD_EID, "invalid FcnCode (FcnCode=0x%04X)", FcnCode);
