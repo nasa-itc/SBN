@@ -1,24 +1,20 @@
-/******************************************************************************
-** File: sbn_app.h
-**
-**      Copyright (c) 2004-2006, United States government as represented by the
-**      administrator of the National Aeronautics Space Administration.
-**      All rights reserved. This software(cFE) was created at NASA's Goddard
-**      Space Flight Center pursuant to government contracts.
-**
-**      This software may be used only pursuant to a United States government
-**      sponsored project and the United States government may not be charged
-**      for use thereof.
-**
-** Purpose:
-**      This header file contains prototypes for private functions and type
-**      definitions for the Software Bus Network Application.
-**
-** Authors:   J. Wilmot/GSFC Code582
-**            R. McGraw/SSI
-**            C. Knight/ARC Code TI
-**
-******************************************************************************/
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
 
 #ifndef _sbn_app_
 #define _sbn_app_
@@ -44,23 +40,11 @@
 
 #include "cfe_platform_cfg.h"
 
-#ifndef SBN_TLM_MID
-/* backwards compatability in case you're using a MID generator */
-#define SBN_TLM_MID SBN_HK_TLM_MID
-#endif /* SBN_TLM_MID */
-
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                 */
 /* SBN application data structures                                 */
 /*                                                                 */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-
-void  SBN_ShowPeerData(void);
-int32 SBN_GetPeerFileData(void);
-
-SBN_Status_t SBN_RecvNetMsgs(void);
-
-void SBN_CheckPeerPipes(void);
 
 /**
  * \brief SBN global data structure definition
@@ -73,7 +57,7 @@ typedef struct
     SBN_NetInterface_t Nets[SBN_MAX_NETS];
 
     /** \brief The application ID provided by ES */
-    CFE_ES_AppID_t AppID;
+    CFE_ES_AppId_t AppID;
 
     /** \brief The application full name provided by SB */
     char App_FullName[(OS_MAX_API_NAME * 2)];
@@ -141,19 +125,34 @@ extern SBN_App_t SBN;
 /*
 ** Prototypes
 */
-void                 SBN_AppMain(void);
-SBN_Status_t         SBN_ProcessNetMsg(SBN_NetInterface_t *Net, SBN_MsgType_t MsgType, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID,
-                                       SBN_MsgSz_t MsgSz, void *Msg);
-SBN_PeerInterface_t *SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID);
-SBN_Status_t         SBN_ReloadConfTbl(void);
-void                 SBN_RecvNetTask(void);
-void                 SBN_RecvPeerTask(void);
-void                 SBN_SendTask(void);
-SBN_Status_t         SBN_Connected(SBN_PeerInterface_t *Peer);
-SBN_Status_t         SBN_Disconnected(SBN_PeerInterface_t *Peer);
-void                 SBN_PackMsg(void *SBNBuf, SBN_MsgSz_t MsgSz, SBN_MsgType_t MsgType, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID, void *Msg);
-bool                 SBN_UnpackMsg(void *SBNBuf, SBN_MsgSz_t *MsgSzPtr, SBN_MsgType_t *MsgTypePtr, CFE_ProcessorID_t *ProcessorIDPtr, CFE_SpacecraftID_t *SpacecraftIDPtr, void *Msg);
-SBN_Status_t         SBN_SendNetMsg(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg, SBN_PeerInterface_t *Peer);
-SBN_PeerInterface_t *SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID);
+void         SBN_AppMain(void);
+SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net,
+                               SBN_MsgType_t       MsgType,
+                               CFE_ProcessorID_t   ProcessorID,
+                               CFE_SpacecraftID_t  SpacecraftID,
+                               SBN_MsgSz_t         MsgSz,
+                               void               *Msg);
+SBN_PeerInterface_t              *
+SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID);
+SBN_Status_t SBN_ReloadConfTbl(void);
+void         SBN_RecvNetTask(void);
+void         SBN_RecvPeerTask(void);
+void         SBN_SendTask(void);
+SBN_Status_t SBN_Connected(SBN_PeerInterface_t *Peer);
+SBN_Status_t SBN_Disconnected(SBN_PeerInterface_t *Peer);
+void         SBN_PackMsg(void              *SBNBuf,
+                         SBN_MsgSz_t        MsgSz,
+                         SBN_MsgType_t      MsgType,
+                         CFE_ProcessorID_t  ProcessorID,
+                         CFE_SpacecraftID_t SpacecraftID,
+                         void              *Msg);
+bool         SBN_UnpackMsg(void               *SBNBuf,
+                           SBN_MsgSz_t        *MsgSzPtr,
+                           SBN_MsgType_t      *MsgTypePtr,
+                           CFE_ProcessorID_t  *ProcessorIDPtr,
+                           CFE_SpacecraftID_t *SpacecraftIDPtr,
+                           void               *Msg);
+SBN_Status_t SBN_SendNetMsg(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg, SBN_PeerInterface_t *Peer);
+SBN_Status_t SBN_RecvNetMsgs(void);
 
 #endif /* _sbn_app_ */

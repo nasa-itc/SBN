@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #ifndef _sbn_serial_if_h_
 #define _sbn_serial_if_h_
 
@@ -28,8 +46,12 @@ int SBN_SERIAL_PollPeer(SBN_PeerInterface_t *Peer);
 
 int SBN_SERIAL_Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Payload);
 
-int SBN_SERIAL_Recv(SBN_NetInterface_t *Net, SBN_PeerInterface_t *Peer, SBN_MsgType_t *MsgTypePtr,
-                    SBN_MsgSz_t *MsgSzPtr, SBN_CpuID_t *CpuIDPtr, void *PayloadBuffer);
+int SBN_SERIAL_Recv(SBN_NetInterface_t  *Net,
+                    SBN_PeerInterface_t *Peer,
+                    SBN_MsgType_t       *MsgTypePtr,
+                    SBN_MsgSz_t         *MsgSzPtr,
+                    SBN_CpuID_t         *CpuIDPtr,
+                    void                *PayloadBuffer);
 
 int SBN_SERIAL_ReportModuleStatus(SBN_ModuleStatusPacket_t *Packet);
 
@@ -39,19 +61,19 @@ int SBN_SERIAL_UnloadNet(SBN_NetInterface_t *Net);
 
 int SBN_SERIAL_UnloadPeer(SBN_PeerInterface_t *Peer);
 
-SBN_IfOps_t SBN_SERIAL_Ops = {SBN_SERIAL_Init,
-                              SBN_SERIAL_LoadNet,
-                              SBN_SERIAL_LoadPeer,
-                              SBN_SERIAL_InitNet,
-                              SBN_SERIAL_InitPeer,
-                              SBN_SERIAL_PollPeer,
-                              SBN_SERIAL_Send,
-                              SBN_SERIAL_Recv,
-                              NULL,
-                              SBN_SERIAL_ReportModuleStatus,
-                              SBN_SERIAL_ResetPeer,
-                              SBN_SERIAL_UnloadNet,
-                              SBN_SERIAL_UnloadPeer};
+SBN_IfOps_t SBN_SERIAL_Ops = { SBN_SERIAL_Init,
+                               SBN_SERIAL_LoadNet,
+                               SBN_SERIAL_LoadPeer,
+                               SBN_SERIAL_InitNet,
+                               SBN_SERIAL_InitPeer,
+                               SBN_SERIAL_PollPeer,
+                               SBN_SERIAL_Send,
+                               SBN_SERIAL_Recv,
+                               NULL,
+                               SBN_SERIAL_ReportModuleStatus,
+                               SBN_SERIAL_ResetPeer,
+                               SBN_SERIAL_UnloadNet,
+                               SBN_SERIAL_UnloadPeer };
 
 /**
  * SBN message type for heartbeat messages.

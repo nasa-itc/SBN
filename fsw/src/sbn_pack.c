@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_pack.h"
 #include <string.h> /* memcpy */
 
@@ -52,11 +70,7 @@ bool Pack_UInt32(Pack_t *PackPtr, uint32 Data)
 
 bool Pack_Time(Pack_t *PackPtr, OS_time_t Data)
 {
-    OS_time_t D;
-    OS_TimeAssembleFromMicroseconds(
-        CFE_MAKE_BIG32(OS_TimeGetTotalSeconds(Data)),
-        CFE_MAKE_BIG32(OS_TimeGetMicrosecondsPart(Data)));
-    return Pack_Data(PackPtr, &D, sizeof(D));
+    return Pack_Data(PackPtr, &Data, sizeof(Data));
 } /* end Pack_Time() */
 
 bool Pack_MsgID(Pack_t *PackPtr, CFE_SB_MsgId_t Data)
@@ -66,29 +80,29 @@ bool Pack_MsgID(Pack_t *PackPtr, CFE_SB_MsgId_t Data)
     return Pack_Data(PackPtr, &D, sizeof(D));
 } /* end Pack_MsgID() */
 
-bool Unpack_Data(Pack_t *Pack, void *DataBuf, size_t Sz)
+bool Unpack_Data(Pack_t *PackPtr, void *DataBuf, size_t Sz)
 {
-    if (Pack->BufUsed + Sz > Pack->BufSz)
+    if (PackPtr->BufUsed + Sz > PackPtr->BufSz)
     {
         return false;
     }
 
-    memcpy(DataBuf, (uint8 *)Pack->Buf + Pack->BufUsed, Sz);
+    memcpy(DataBuf, (uint8 *)PackPtr->Buf + PackPtr->BufUsed, Sz);
 
-    Pack->BufUsed += Sz;
+    PackPtr->BufUsed += Sz;
 
     return true;
 } /* end Unpack_Data() */
 
-bool Unpack_UInt8(Pack_t *Pack, uint8 *DataBuf)
+bool Unpack_UInt8(Pack_t *PackPtr, uint8 *DataBuf)
 {
-    return Unpack_Data(Pack, DataBuf, sizeof(*DataBuf));
+    return Unpack_Data(PackPtr, DataBuf, sizeof(*DataBuf));
 } /* end Unpack_UInt8() */
 
-bool Unpack_UInt16(Pack_t *Pack, uint16 *DataBuf)
+bool Unpack_UInt16(Pack_t *PackPtr, uint16 *DataBuf)
 {
     uint16 D;
-    if (!Unpack_Data(Pack, &D, sizeof(D)))
+    if (!Unpack_Data(PackPtr, &D, sizeof(D)))
     {
         return false;
     }
@@ -96,10 +110,10 @@ bool Unpack_UInt16(Pack_t *Pack, uint16 *DataBuf)
     return true;
 } /* end Unpack_UInt16() */
 
-bool Unpack_Int16(Pack_t *Pack, int16 *DataBuf)
+bool Unpack_Int16(Pack_t *PackPtr, int16 *DataBuf)
 {
     int16 D;
-    if (!Unpack_Data(Pack, &D, sizeof(D)))
+    if (!Unpack_Data(PackPtr, &D, sizeof(D)))
     {
         return false;
     }
@@ -107,10 +121,10 @@ bool Unpack_Int16(Pack_t *Pack, int16 *DataBuf)
     return true;
 } /* end Unpack_Int16() */
 
-bool Unpack_UInt32(Pack_t *Pack, uint32 *DataBuf)
+bool Unpack_UInt32(Pack_t *PackPtr, uint32 *DataBuf)
 {
     uint32 D;
-    if (!Unpack_Data(Pack, &D, sizeof(D)))
+    if (!Unpack_Data(PackPtr, &D, sizeof(D)))
     {
         return false;
     }
@@ -118,10 +132,21 @@ bool Unpack_UInt32(Pack_t *Pack, uint32 *DataBuf)
     return true;
 } /* end Unpack_UInt32() */
 
-bool Unpack_MsgID(Pack_t *Pack, CFE_SB_MsgId_t *DataBuf)
+bool Unpack_Time(Pack_t *PackPtr, OS_time_t *DataBuf)
+{
+    OS_time_t D;
+    if (!Unpack_Data(PackPtr, &D, sizeof(D)))
+    {
+        return false;
+    }
+    *DataBuf = D;
+    return true;
+} /* end Unpack_Time() */
+
+bool Unpack_MsgID(Pack_t *PackPtr, CFE_SB_MsgId_t *DataBuf)
 {
     uint32 D;
-    if (!Unpack_Data(Pack, &D, sizeof(D)))
+    if (!Unpack_Data(PackPtr, &D, sizeof(D)))
     {
         return false;
     }

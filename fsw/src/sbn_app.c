@@ -1,45 +1,37 @@
-/******************************************************************************
- ** \file sbn_app.c
- **
- **      Copyright (c) 2004-2006, United States government as represented by the
- **      administrator of the National Aeronautics Space Administration.
- **      All rights reserved. This software(cFE) was created at NASA's Goddard
- **      Space Flight Center pursuant to government contracts.
- **
- **      This software may be used only pursuant to a United States government
- **      sponsored project and the United States government may not be charged
- **      for use thereof.
- **
- ** Purpose:
- **      This file contains source code for the Software Bus Network
- **      Application.
- **
- ** Authors:   J. Wilmot/GSFC Code582
- **            R. McGraw/SSI
- **            C. Knight/ARC Code TI
- ******************************************************************************/
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
 
 /*
  ** Include Files
  */
 #include <fcntl.h>
+#include <string.h>
 
 #include "sbn_pack.h"
 #include "sbn_app.h"
 #include "cfe_sb_eventids.h" /* For event message IDs */
-#include "cfe_es.h"        /* PerfLog */
+#include "cfe_es.h"          /* PerfLog */
 #include "cfe_platform_cfg.h"
 #include "cfe_msgids.h"
 #include "cfe_version.h"
 
 /** \brief SBN global application data, indexed by AppID. */
 SBN_App_t SBN;
-
-#include <string.h>
-#include "sbn_app.h"
-
-// Subscriptions to App Data:
-// #include "sample_msgids.h"
 
 static SBN_Status_t UnloadNets(void);
 
@@ -49,31 +41,31 @@ static SBN_Status_t UnloadModules(void)
 
     for (i = 0; i < SBN_MAX_MOD_CNT; i++)
     {
-        if (SBN.ProtocolModules[i] == 0)
+        if (!OS_ObjectIdDefined(SBN.ProtocolModules[i]))
         {
             continue; /* this module may have been loaded by ES, so continue in case there are any I loaded. */
-        }             /* end if */
+        } /* end if */
 
         if (OS_ModuleUnload(SBN.ProtocolModules[i]) != OS_SUCCESS)
         {
             EVSSendCrit(SBN_TBL_EID, "unable to unload protocol module ID %d", i);
             return SBN_ERROR;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     for (i = 0; i < SBN_MAX_MOD_CNT; i++)
     {
-        if (SBN.FilterModules[i] == 0)
+        if (!OS_ObjectIdDefined(SBN.FilterModules[i]))
         {
             continue; /* this module may have been loaded by ES, so continue in case there are any I loaded. */
-        }             /* end if */
+        } /* end if */
 
         if (OS_ModuleUnload(SBN.FilterModules[i]) != OS_SUCCESS)
         {
             EVSSendCrit(SBN_TBL_EID, "unable to unload filter module ID %d", i);
             return SBN_ERROR;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     return SBN_SUCCESS;
 } /* end UnloadModules() */
@@ -83,19 +75,24 @@ static SBN_Status_t UnloadModules(void)
  *
  * \note Ensures the SBN fields (CPU ID, MsgSz) and CCSDS message headers
  *       are in network (big-endian) byte order.
- * \param SBNBuf[out] The buffer to pack into.
- * \param MsgSz[in] The size of the payload.
- * \param MsgType[in] The SBN message type.
- * \param ProcessorID[in] The ProcessorID of the sender (should be CFE_CPU_ID)
- * \param SpacecraftID[in] The SpacecraftID of the sender
- * \param Msg[in] The payload (CCSDS message or SBN sub/unsub.)
+ * \param[out] SBNBuf The buffer to pack into.
+ * \param[in] MsgSz The size of the payload.
+ * \param[in] MsgType The SBN message type.
+ * \param[in] ProcessorID The ProcessorID of the sender (should be CFE_CPU_ID)
+ * \param[in] SpacecraftID The SpacecraftID of the sender
+ * \param[in] Msg The payload (CCSDS message or SBN sub/unsub.)
  */
-void SBN_PackMsg(void *SBNBuf, SBN_MsgSz_t MsgSz, SBN_MsgType_t MsgType, CFE_ProcessorID_t ProcessorID,  CFE_ProcessorID_t SpacecraftID,void *Msg)
+void SBN_PackMsg(void             *SBNBuf,
+                 SBN_MsgSz_t       MsgSz,
+                 SBN_MsgType_t     MsgType,
+                 CFE_ProcessorID_t ProcessorID,
+                 CFE_ProcessorID_t SpacecraftID,
+                 void             *Msg)
 {
     Pack_t Pack;
     Pack_Init(&Pack, SBNBuf, MsgSz + SBN_PACKED_HDR_SZ, false);
 
-    Pack_Int16(&Pack, MsgSz);
+    Pack_UInt32(&Pack, MsgSz);
     Pack_UInt8(&Pack, MsgType);
     Pack_UInt32(&Pack, ProcessorID);
     Pack_UInt32(&Pack, SpacecraftID);
@@ -112,25 +109,29 @@ void SBN_PackMsg(void *SBNBuf, SBN_MsgSz_t MsgSz, SBN_MsgType_t MsgType, CFE_Pro
 /**
  * Unpacks a CCSDS message with an SBN message header.
  *
- * \param SBNBuf[in] The buffer to unpack.
- * \param MsgTypePtr[out] The SBN message type.
- * \param MsgSzPtr[out] The payload size.
- * \param ProcessorID[out] The ProcessorID of the sender.
- * \param Msg[out] The payload (a CCSDS message, or SBN sub/unsub).
+ * \param[in] SBNBuf The buffer to unpack.
+ * \param[out] MsgSzPtr The payload size.
+ * \param[out] MsgTypePtr The SBN message type.
+ * \param[out] ProcessorIDPtr The ProcessorID of the sender.
+ * \param[out] SpacecraftIDPtr The SpacecraftID of the sender.
+ * \param[out] Msg The payload (a CCSDS message, or SBN sub/unsub).
  * \return true if we were able to unpack the message.
  *
  * \note Ensures the SBN fields (CPU ID, MsgSz) and CCSDS message headers
  *       are in platform byte order.
  * \todo Use a type for SBNBuf.
  */
-bool SBN_UnpackMsg(void *SBNBuf, SBN_MsgSz_t *MsgSzPtr, SBN_MsgType_t *MsgTypePtr,
-                   CFE_ProcessorID_t *ProcessorIDPtr, CFE_SpacecraftID_t *SpacecraftIDPtr,
-                   void *Msg)
+bool SBN_UnpackMsg(void               *SBNBuf,
+                   SBN_MsgSz_t        *MsgSzPtr,
+                   SBN_MsgType_t      *MsgTypePtr,
+                   CFE_ProcessorID_t  *ProcessorIDPtr,
+                   CFE_SpacecraftID_t *SpacecraftIDPtr,
+                   void               *Msg)
 {
     uint8  t = 0;
     Pack_t Pack;
     Pack_Init(&Pack, SBNBuf, SBN_MAX_PACKED_MSG_SZ, false);
-    Unpack_Int16(&Pack, MsgSzPtr);
+    Unpack_UInt32(&Pack, MsgSzPtr);
     Unpack_UInt8(&Pack, &t);
     *MsgTypePtr = t;
     Unpack_UInt32(&Pack, ProcessorIDPtr);
@@ -154,18 +155,22 @@ bool SBN_UnpackMsg(void *SBNBuf, SBN_MsgSz_t *MsgSzPtr, SBN_MsgType_t *MsgTypePt
 /**
  * Called by a protocol module to signal that a peer has been connected.
  *
- * @param Peer[in] The peer that has been connected.
+ * @param[in] Peer The peer that has been connected.
  * @return SBN_SUCCESS or SBN_ERROR if there was an issue.
  */
 SBN_Status_t SBN_Connected(SBN_PeerInterface_t *Peer)
 {
     static const char FAIL_PREFIX[] = "ERROR: could not disconnect peer:";
-    SBN_Status_t SBN_Status = SBN_SUCCESS;
-    CFE_Status_t CFE_Status;
+    SBN_Status_t      SBN_Status    = SBN_SUCCESS;
+    CFE_Status_t      CFE_Status;
 
     if (Peer->Connected != 0)
     {
-        EVSSendErr(SBN_PEER_EID, "%s peer %d:%d already connected", FAIL_PREFIX, Peer->SpacecraftID, (int)(Peer->ProcessorID));
+        EVSSendErr(SBN_PEER_EID,
+                   "%s peer %d:%d already connected",
+                   FAIL_PREFIX,
+                   Peer->SpacecraftID,
+                   (int)(Peer->ProcessorID));
         return SBN_ERROR;
     } /* end if */
 
@@ -182,7 +187,7 @@ SBN_Status_t SBN_Connected(SBN_PeerInterface_t *Peer)
         return SBN_ERROR;
     } /* end if */
 
-    EVSSendInfo(SBN_PEER_EID, "Created peer pipe '%s', ID '%d'", PipeName, Peer->Pipe);
+    EVSSendInfo(SBN_PEER_EID, "Created peer pipe '%s'", PipeName);
 
     CFE_Status = CFE_SB_SetPipeOpts(Peer->Pipe, CFE_SB_PIPEOPTS_IGNOREMINE);
     if (CFE_Status != CFE_SUCCESS)
@@ -214,33 +219,39 @@ SBN_Status_t SBN_Connected(SBN_PeerInterface_t *Peer)
 /**
  * Called by a protocol module to signal that a peer has been disconnected.
  *
- * @param Peer[in] The peer that has been disconnected.
+ * @param[in] Peer The peer that has been disconnected.
  * @return SBN_SUCCESS or SBN_ERROR if there was an issue.
  */
 SBN_Status_t SBN_Disconnected(SBN_PeerInterface_t *Peer)
 {
     static const char FAIL_PREFIX[] = "ERROR: could not disconnect peer:";
-    CFE_Status_t Status;
+    CFE_Status_t      Status;
 
     if (Peer->Connected == 0)
     {
-        EVSSendErr(SBN_PEER_EID, "%s already not connected to peer %d:%d", FAIL_PREFIX, Peer->SpacecraftID, (int)(Peer->ProcessorID));
+        EVSSendErr(SBN_PEER_EID,
+                   "%s already not connected to peer %d:%d",
+                   FAIL_PREFIX,
+                   Peer->SpacecraftID,
+                   (int)(Peer->ProcessorID));
         return SBN_ERROR;
     }
 
     Peer->Connected = 0; /**< mark as disconnected before deleting pipe */
 
-    if((Status = CFE_SB_DeletePipe(Peer->Pipe)) != CFE_SUCCESS) {
-      EVSSendErr(SBN_PEER_EID, "%s could not delete pipe when disconnecting peer %d:%d: 0x%08x", 
-          FAIL_PREFIX,
-          Peer->SpacecraftID,
-          Peer->ProcessorID,
-          Status);
+    if ((Status = CFE_SB_DeletePipe(Peer->Pipe)) != CFE_SUCCESS)
+    {
+        EVSSendErr(SBN_PEER_EID,
+                   "%s could not delete pipe when disconnecting peer %d:%d: 0x%08x",
+                   FAIL_PREFIX,
+                   Peer->SpacecraftID,
+                   Peer->ProcessorID,
+                   Status);
     }
-    Peer->Pipe = 0;
+    Peer->Pipe = CFE_SB_INVALID_PIPE;
 
-    Peer->SendCnt = 0;
-    Peer->RecvCnt = 0;
+    Peer->SendCnt    = 0;
+    Peer->RecvCnt    = 0;
     Peer->SendErrCnt = 0;
     Peer->RecvErrCnt = 0;
 
@@ -258,11 +269,11 @@ SBN_Status_t SBN_Disconnected(SBN_PeerInterface_t *Peer)
 typedef struct
 {
     SBN_Status_t         Status;
-    OS_TaskID_t          RecvTaskID;
+    CFE_ES_TaskId_t      RecvTaskID;
     SBN_PeerIdx_t        PeerIdx;
     SBN_NetIdx_t         NetIdx;
     SBN_PeerInterface_t *Peer;
-    SBN_NetInterface_t * Net;
+    SBN_NetInterface_t  *Net;
     CFE_ProcessorID_t    ProcessorID;
     CFE_SpacecraftID_t   SpacecraftID;
     SBN_MsgType_t        MsgType;
@@ -279,7 +290,7 @@ void SBN_RecvPeerTask(void)
     RecvPeerTaskData_t D;
     memset(&D, 0, sizeof(D));
 
-    D.RecvTaskID = OS_TaskGetId();
+    CFE_ES_GetTaskID(&D.RecvTaskID);
 
     for (D.NetIdx = 0; D.NetIdx < SBN.NetCnt; D.NetIdx++)
     {
@@ -292,17 +303,17 @@ void SBN_RecvPeerTask(void)
         for (D.PeerIdx = 0; D.PeerIdx < D.Net->PeerCnt; D.PeerIdx++)
         {
             D.Peer = &D.Net->Peers[D.PeerIdx];
-            if (D.Peer->RecvTaskID == D.RecvTaskID)
+            if (CFE_RESOURCEID_TEST_EQUAL(D.Peer->RecvTaskID, D.RecvTaskID))
             {
                 break;
             } /* end if */
-        }     /* end for */
+        } /* end for */
 
         if (D.PeerIdx < D.Net->PeerCnt)
         {
             break;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     if (D.NetIdx == SBN.NetCnt)
     {
@@ -312,12 +323,13 @@ void SBN_RecvPeerTask(void)
 
     while (1)
     {
-        D.Status = D.Net->IfOps->RecvFromPeer(D.Net, D.Peer, &D.MsgType, &D.MsgSz, &D.ProcessorID, &D.SpacecraftID, &D.Msg);
+        D.Status =
+            D.Net->IfOps->RecvFromPeer(D.Net, D.Peer, &D.MsgType, &D.MsgSz, &D.ProcessorID, &D.SpacecraftID, &D.Msg);
 
         if (D.Status == SBN_IF_EMPTY)
         {
             continue; /* no (more) messages */
-        }             /* end if */
+        } /* end if */
 
         if (D.Status == SBN_SUCCESS)
         {
@@ -327,7 +339,7 @@ void SBN_RecvPeerTask(void)
 
             if (D.Status != SBN_SUCCESS)
             {
-                D.Peer->RecvTaskID = 0;
+                D.Peer->RecvTaskID = CFE_ES_TASKID_UNDEFINED;
                 return;
             } /* end if */
         }
@@ -335,19 +347,19 @@ void SBN_RecvPeerTask(void)
         {
             EVSSendErr(SBN_PEER_EID, "recv error (%d)", D.Status);
             D.Peer->RecvErrCnt++;
-            D.Peer->RecvTaskID = 0;
+            D.Peer->RecvTaskID = CFE_ES_TASKID_UNDEFINED;
             return;
         } /* end if */
-    }     /* end while */
+    } /* end while */
 } /* end SBN_RecvPeerTask() */
 
 typedef struct RecvNetTaskData_s
 {
     SBN_NetIdx_t         NetIdx;
-    SBN_NetInterface_t * Net;
+    SBN_NetInterface_t  *Net;
     SBN_PeerInterface_t *Peer;
     SBN_Status_t         Status;
-    OS_TaskID_t          RecvTaskID;
+    CFE_ES_TaskId_t      RecvTaskID;
     CFE_ProcessorID_t    ProcessorID;
     CFE_SpacecraftID_t   SpacecraftID;
     SBN_MsgType_t        MsgType;
@@ -366,16 +378,16 @@ void SBN_RecvNetTask(void)
     RecvNetTaskData_t D;
     memset(&D, 0, sizeof(D));
 
-    D.RecvTaskID = OS_TaskGetId();
+    CFE_ES_GetTaskID(&D.RecvTaskID);
 
     for (D.NetIdx = 0; D.NetIdx < SBN.NetCnt; D.NetIdx++)
     {
         D.Net = &SBN.Nets[D.NetIdx];
-        if (D.Net->RecvTaskID == D.RecvTaskID)
+        if (CFE_RESOURCEID_TEST_EQUAL(D.Net->RecvTaskID, D.RecvTaskID))
         {
             break;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     if (D.NetIdx == SBN.NetCnt)
     {
@@ -385,24 +397,28 @@ void SBN_RecvNetTask(void)
 
     while (1)
     {
-        EVSSendDbg(SBN_PEERTASK_EID,"Try to receive from net...");
+        EVSSendDbg(SBN_PEERTASK_EID, "Try to receive from net...");
         D.Status = D.Net->IfOps->RecvFromNet(D.Net, &D.MsgType, &D.MsgSz, &D.ProcessorID, &D.SpacecraftID, &D.Msg);
 
         if (D.Status == SBN_IF_EMPTY)
         {
             continue; /* no (more) messages */
-        }             /* end if */
+        } /* end if */
 
         if (D.Status != SBN_SUCCESS)
         {
-            EVSSendErr(SBN_PEERTASK_EID, "%s RecvFromNet failed for net %d: status=0x%08X", FAIL_PREFIX_RUNNING, D.NetIdx, D.Status);
+            EVSSendErr(SBN_PEERTASK_EID,
+                       "%s RecvFromNet failed for net %d: status=0x%08X",
+                       FAIL_PREFIX_RUNNING,
+                       D.NetIdx,
+                       D.Status);
             break;
         } /* end if */
 
         D.Peer = SBN_GetPeer(D.Net, D.ProcessorID, D.SpacecraftID);
         if (!D.Peer)
         {
-            EVSSendErr(SBN_PEERTASK_EID, "SBN RecvNetTask: unknown peer (ProcessorID=%d)", D.ProcessorID);
+            EVSSendErr(SBN_PEERTASK_EID, "unknown peer (ProcessorID=%d)", (int)D.ProcessorID);
             break;
         } /* end if */
 
@@ -415,10 +431,10 @@ void SBN_RecvNetTask(void)
             EVSSendErr(SBN_PEERTASK_EID, "SBN_ProcessNetMsg failed: 0x%08X", D.Status);
             break;
         } /* end if */
-    }     /* end while */
+    } /* end while */
 
     /* Unset the task id so that it can be created if necessary */
-    D.Net->RecvTaskID = 0;
+    D.Net->RecvTaskID = CFE_ES_TASKID_UNDEFINED;
 } /* end SBN_RecvNetTask() */
 
 /**
@@ -442,7 +458,7 @@ SBN_Status_t SBN_RecvNetMsgs(void)
         if (Net->TaskFlags & SBN_TASK_RECV)
         {
             continue; /* separate task handles receiving from a net */
-        }             /* end if */
+        } /* end if */
 
         if (Net->IfOps->RecvFromNet)
         {
@@ -457,30 +473,23 @@ SBN_Status_t SBN_RecvNetMsgs(void)
                 if (SBN_Status == SBN_IF_EMPTY)
                 {
                     break; /* no (more) messages for this net, continue to next net */
-                }          /* end if */
+                } /* end if */
 
                 /* for UDP, the message received may not be from the peer
                  * expected.
                  */
                 SBN_PeerInterface_t *Peer = SBN_GetPeer(Net, ProcessorID, SpacecraftID);
 
-                // printf("sbn_app: RecvNetMsgs: ProcessorID: %lu; SCID: %lu, MsgType: %u, MsgSz: %d, Msg: 0x", ProcessorID, SpacecraftID, MsgType, MsgSz);
-                // for(size_t i = 0; i < MsgSz; i++)
-                // {
-                //     printf("%02x", (uint8_t*) SBN.MsgBuffer[i]);
-                // }
-                // printf("\n");
-
                 if (!Peer)
                 {
-                    EVSSendInfo(SBN_PEERTASK_EID, "SBN RecvNetMsgs: unknown peer (ProcessorID=%d)", ProcessorID);
+                    EVSSendInfo(SBN_PEERTASK_EID, "unknown peer (ProcessorID=%d)", (int)ProcessorID);
                     /* may be a misconfiguration on my part...? continue processing msgs... */
                     continue;
                 } /* end if */
 
                 OS_GetLocalTime(&Peer->LastRecv);
                 SBN_ProcessNetMsg(Net, MsgType, ProcessorID, SpacecraftID, MsgSz, SBN.MsgBuffer); /* ignore errors */
-            }                                                             /* end for */
+            } /* end for */
         }
         else if (Net->IfOps->RecvFromPeer)
         {
@@ -493,30 +502,41 @@ SBN_Status_t SBN_RecvNetMsgs(void)
                 // TODO: make configurable
                 for (MsgCnt = 0; MsgCnt < 100; MsgCnt++) /* read at most 100 messages from peer */
                 {
-                    CFE_ProcessorID_t ProcessorID = 0;
-                    CFE_SpacecraftID_t SpacecraftID = 0;
-                    SBN_MsgType_t     MsgType     = 0;
-                    SBN_MsgSz_t       MsgSz       = 0;
+                    CFE_ProcessorID_t  PeerProcessorID  = 0;
+                    CFE_SpacecraftID_t PeerSpacecraftID = 0;
+                    SBN_MsgType_t      PeerMsgType      = 0;
+                    SBN_MsgSz_t        PeerMsgSz        = 0;
 
                     memset(SBN.MsgBuffer, 0, sizeof(SBN.MsgBuffer));
 
-                    SBN_Status = Net->IfOps->RecvFromPeer(Net, Peer, &MsgType, &MsgSz, &ProcessorID, &SpacecraftID, SBN.MsgBuffer);
+                    SBN_Status = Net->IfOps->RecvFromPeer(Net,
+                                                          Peer,
+                                                          &PeerMsgType,
+                                                          &PeerMsgSz,
+                                                          &PeerProcessorID,
+                                                          &PeerSpacecraftID,
+                                                          SBN.MsgBuffer);
 
                     if (SBN_Status == SBN_IF_EMPTY)
                     {
                         break; /* no (more) messages for this peer, continue to next peer */
-                    }          /* end if */
+                    } /* end if */
 
                     OS_GetLocalTime(&Peer->LastRecv);
 
-                    SBN_Status = SBN_ProcessNetMsg(Net, MsgType, ProcessorID, SpacecraftID, MsgSz, SBN.MsgBuffer);
+                    SBN_Status = SBN_ProcessNetMsg(Net,
+                                                   PeerMsgType,
+                                                   PeerProcessorID,
+                                                   PeerSpacecraftID,
+                                                   PeerMsgSz,
+                                                   SBN.MsgBuffer);
 
                     if (SBN_Status != SBN_SUCCESS)
                     {
                         break; /* continue to next peer */
-                    }          /* end if */
-                }              /* end for */
-            }                  /* end for */
+                    } /* end if */
+                } /* end for */
+            } /* end for */
         }
         else
         {
@@ -524,7 +544,7 @@ SBN_Status_t SBN_RecvNetMsgs(void)
 
             /* meanwhile, continue to next net... */
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     return SBN_SUCCESS;
 } /* end SBN_RecvNetMsgs */
@@ -544,35 +564,37 @@ SBN_Status_t SBN_SendNetMsg(SBN_MsgType_t MsgType, SBN_MsgSz_t MsgSz, void *Msg,
     SBN_NetInterface_t *Net        = Peer->Net;
     SBN_Status_t        SBN_Status = SBN_SUCCESS;
 
-    if (Peer->SendTaskID)
+    if (CFE_RESOURCEID_TEST_DEFINED(Peer->SendTaskID))
     {
         if (OS_MutSemTake(SBN.SendMutex) != OS_SUCCESS)
         {
             EVSSendErr(SBN_PEER_EID, "unable to take send mutex");
             return SBN_ERROR;
         } /* end if */
-    }     /* end if */
+    } /* end if */
 
     SBN_Status = Net->IfOps->Send(Peer, MsgType, MsgSz, Msg);
 
     if (SBN_Status != SBN_SUCCESS)
     {
         Peer->SendErrCnt++;
-    } else {
+    }
+    else
+    {
         Peer->SendCnt++;
     } /* end if */
 
     /* for clients that need a poll or heartbeat, update time even when failing */
     OS_GetLocalTime(&Peer->LastSend);
 
-    if (Peer->SendTaskID)
+    if (CFE_RESOURCEID_TEST_DEFINED(Peer->SendTaskID))
     {
         if (OS_MutSemGive(SBN.SendMutex) != OS_SUCCESS)
         {
             EVSSendErr(SBN_PEER_EID, "unable to give send mutex");
             return SBN_ERROR;
         } /* end if */
-    }     /* end if */
+    } /* end if */
 
     return SBN_Status;
 } /* end SBN_SendNetMsg */
@@ -582,7 +604,7 @@ typedef struct
     SBN_Status_t         Status;
     SBN_NetIdx_t         NetIdx;
     SBN_PeerIdx_t        PeerIdx;
-    OS_TaskID_t          SendTaskID;
+    CFE_ES_TaskId_t      SendTaskID;
     CFE_MSG_Message_t   *MsgPtr;
     CFE_SB_MsgId_t       MsgID;
     SBN_NetInterface_t  *Net;
@@ -597,14 +619,15 @@ void SBN_SendTask(void)
 {
     SendTaskData_t   D;
     SBN_Filter_Ctx_t Filter_Context;
-    CFE_MSG_Size_t   MsgSz = 0;
+    CFE_MSG_Size_t   MsgSz     = 0;
+    SBN_MsgSz_t      SBN_MsgSz = 0;
 
     Filter_Context.MyProcessorID  = CFE_PSP_GetProcessorId();
     Filter_Context.MySpacecraftID = CFE_PSP_GetSpacecraftId();
 
     memset(&D, 0, sizeof(D));
 
-    D.SendTaskID = OS_TaskGetId();
+    CFE_ES_GetTaskID(&D.SendTaskID);
 
     for (D.NetIdx = 0; D.NetIdx < SBN.NetCnt; D.NetIdx++)
     {
@@ -612,17 +635,17 @@ void SBN_SendTask(void)
         for (D.PeerIdx = 0; D.PeerIdx < D.Net->PeerCnt; D.PeerIdx++)
         {
             D.Peer = &D.Net->Peers[D.PeerIdx];
-            if (D.Peer->SendTaskID == D.SendTaskID)
+            if (CFE_RESOURCEID_TEST_EQUAL(D.Peer->SendTaskID, D.SendTaskID))
             {
                 break;
             } /* end if */
-        }     /* end for */
+        } /* end for */
 
         if (D.PeerIdx < D.Net->PeerCnt)
         {
             break; /* found a ringer */
-        }          /* end if */
-    }              /* end for */
+        } /* end if */
+    } /* end for */
 
     if (D.NetIdx == SBN.NetCnt)
     {
@@ -665,7 +688,7 @@ void SBN_SendTask(void)
             {
                 break;
             } /* end if */
-        }     /* end for */
+        } /* end for */
 
         if (FilterIdx < D.Peer->FilterCnt)
         {
@@ -673,21 +696,23 @@ void SBN_SendTask(void)
             continue;
         } /* end if */
 
-        if(CFE_MSG_GetSize(D.MsgPtr, &MsgSz) != CFE_SUCCESS)
+        if (CFE_MSG_GetSize(D.MsgPtr, &MsgSz) != CFE_SUCCESS)
         {
             continue;
         } /* end if */
 
-        D.Status = SBN_SendNetMsg(SBN_APP_MSG, MsgSz, D.MsgPtr, D.Peer);
+        SBN_MsgSz = (SBN_MsgSz_t)MsgSz;
+
+        D.Status = SBN_SendNetMsg(SBN_APP_MSG, SBN_MsgSz, D.MsgPtr, D.Peer);
 
         if (D.Status == SBN_ERROR)
         {
             break;
         } /* end if */
-    }     /* end while */
+    } /* end while */
 
     /* mark peer as not having a task so that sending will create a new one */
-    D.Peer->SendTaskID = 0;
+    D.Peer->SendTaskID = CFE_ES_TASKID_UNDEFINED;
 } /* end SBN_SendTask() */
 
 /**
@@ -697,9 +722,11 @@ void SBN_SendTask(void)
 static SBN_Status_t CheckPeerPipes(void)
 {
     CFE_Status_t       CFE_Status;
-    int                ReceivedFlag = 0, iter = 0;
-    CFE_MSG_Message_t *MsgPtr = NULL;
-    CFE_MSG_Size_t     MsgSz = 0;
+    int                ReceivedFlag;
+    int                iter      = 0;
+    CFE_MSG_Message_t *MsgPtr    = NULL;
+    CFE_MSG_Size_t     MsgSz     = 0;
+    SBN_MsgSz_t        SBN_MsgSz = 0;
     SBN_Filter_Ctx_t   Filter_Context;
 
     Filter_Context.MyProcessorID  = CFE_PSP_GetProcessorId();
@@ -726,8 +753,9 @@ static SBN_Status_t CheckPeerPipes(void)
                 SBN_PeerInterface_t *Peer      = &Net->Peers[PeerIdx];
 
                 // Poll peer here to detect disconnections and to reconnect
-                if(Net->IfOps->PollPeer(Peer) != SBN_SUCCESS) {
-                  EVSSendErr(SBN_PEERTASK_EID, "failed to poll peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
+                if (Net->IfOps->PollPeer(Peer) != SBN_SUCCESS)
+                {
+                    EVSSendErr(SBN_PEERTASK_EID, "failed to poll peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
                 }
 
                 if (Peer->Connected == 0)
@@ -740,22 +768,35 @@ static SBN_Status_t CheckPeerPipes(void)
 
                 if (Peer->TaskFlags & SBN_TASK_SEND)
                 {
-                    if (!Peer->SendTaskID)
+                    if (!CFE_RESOURCEID_TEST_DEFINED(Peer->SendTaskID))
                     {
                         /* TODO: logic/controls to prevent hammering? */
                         char SendTaskName[32];
 
-                        snprintf(SendTaskName, 32, "sendT_%d_%d_%d", (int)NetIdx, (int)(Peer->ProcessorID), (int)(Peer->SpacecraftID));
-                        CFE_Status = CFE_ES_CreateChildTask(
-                            &(Peer->SendTaskID), SendTaskName, (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_SendTask, NULL,
-                            CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(SendTaskData_t), 0, 0);
+                        snprintf(SendTaskName,
+                                 32,
+                                 "sendT_%d_%d_%d",
+                                 (int)NetIdx,
+                                 (int)(Peer->ProcessorID),
+                                 (int)(Peer->SpacecraftID));
+                        CFE_Status =
+                            CFE_ES_CreateChildTask(&(Peer->SendTaskID),
+                                                   SendTaskName,
+                                                   (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_SendTask,
+                                                   NULL,
+                                                   CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(SendTaskData_t),
+                                                   0,
+                                                   0);
 
                         if (CFE_Status != CFE_SUCCESS)
                         {
-                            EVSSendErr(SBN_PEER_EID, "error creating send task for peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
+                            EVSSendErr(SBN_PEER_EID,
+                                       "error creating send task for peer %d:%d",
+                                       Peer->SpacecraftID,
+                                       Peer->ProcessorID);
                             return SBN_ERROR;
                         } /* end if */
-                    }     /* end if */
+                    } /* end if */
 
                     continue;
                 } /* end if */
@@ -792,7 +833,7 @@ static SBN_Status_t CheckPeerPipes(void)
                         /* something fatal happened, exit */
                         return SBN_Status;
                     } /* end if */
-                }     /* end for */
+                } /* end for */
 
                 if (FilterIdx < Peer->FilterCnt)
                 {
@@ -805,15 +846,17 @@ static SBN_Status_t CheckPeerPipes(void)
                     continue;
                 } /* end if */
 
-                SBN_SendNetMsg(SBN_APP_MSG, MsgSz, MsgPtr, Peer);
+                SBN_MsgSz = (SBN_MsgSz_t)MsgSz;
+
+                SBN_SendNetMsg(SBN_APP_MSG, SBN_MsgSz, MsgPtr, Peer);
             } /* end for */
-        }     /* end for */
+        } /* end for */
 
         if (!ReceivedFlag)
         {
             break;
         } /* end if */
-    }     /* end for */
+    } /* end for */
     return SBN_SUCCESS;
 } /* end CheckPeerPipes */
 
@@ -830,23 +873,27 @@ static SBN_Status_t PeerPoll(void)
 
         if (Net->IfOps->RecvFromNet && Net->TaskFlags & SBN_TASK_RECV)
         {
-            if (!Net->RecvTaskID)
+            if (!CFE_RESOURCEID_TEST_DEFINED(Net->RecvTaskID))
             {
                 EVSSendInfo(SBN_PEER_EID, "Creating recv task for net %d", (int)NetIdx);
 
                 /* TODO: add logic/controls to prevent hammering */
                 char RecvTaskName[32];
                 snprintf(RecvTaskName, OS_MAX_API_NAME, "sbn_rs_%d", (int)NetIdx);
-                CFE_Status = CFE_ES_CreateChildTask(
-                    &(Net->RecvTaskID), RecvTaskName, (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_RecvNetTask, NULL,
-                    CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(RecvNetTaskData_t), 0, 0);
+                CFE_Status = CFE_ES_CreateChildTask(&(Net->RecvTaskID),
+                                                    RecvTaskName,
+                                                    (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_RecvNetTask,
+                                                    NULL,
+                                                    CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(RecvNetTaskData_t),
+                                                    0,
+                                                    0);
 
                 if (CFE_Status != CFE_SUCCESS)
                 {
-                    EVSSendErr(SBN_PEER_EID, "error creating task for net %d",(int)NetIdx);
+                    EVSSendErr(SBN_PEER_EID, "error creating task for net %d", (int)NetIdx);
                     return SBN_ERROR;
                 } /* end if */
-            }     /* end if */
+            } /* end if */
         }
         else
         {
@@ -857,14 +904,19 @@ static SBN_Status_t PeerPoll(void)
 
                 if (Net->IfOps->RecvFromPeer && Peer->TaskFlags & SBN_TASK_RECV)
                 {
-                    if (!Peer->RecvTaskID)
+                    if (!CFE_RESOURCEID_TEST_DEFINED(Peer->RecvTaskID))
                     {
                         /* TODO: add logic/controls to prevent hammering */
                         char RecvTaskName[32];
                         snprintf(RecvTaskName, OS_MAX_API_NAME, "sbn_recv_%d", (int)PeerIdx);
-                        CFE_Status = CFE_ES_CreateChildTask(
-                            &(Peer->RecvTaskID), RecvTaskName, (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_RecvPeerTask, NULL,
-                            CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(RecvPeerTaskData_t), 0, 0);
+                        CFE_Status =
+                            CFE_ES_CreateChildTask(&(Peer->RecvTaskID),
+                                                   RecvTaskName,
+                                                   (CFE_ES_ChildTaskMainFuncPtr_t)&SBN_RecvPeerTask,
+                                                   NULL,
+                                                   CFE_PLATFORM_ES_DEFAULT_STACK_SIZE + 2 * sizeof(RecvPeerTaskData_t),
+                                                   0,
+                                                   0);
                         /* TODO: more accurate stack size required */
 
                         if (CFE_Status != CFE_SUCCESS)
@@ -872,15 +924,15 @@ static SBN_Status_t PeerPoll(void)
                             EVSSendErr(SBN_PEER_EID, "error creating task for %d", (int)(Peer->ProcessorID));
                             return SBN_ERROR;
                         } /* end if */
-                    }     /* end if */
+                    } /* end if */
                 }
                 else
                 {
                     Net->IfOps->PollPeer(Peer);
                 } /* end if */
-            }     /* end for */
-        }         /* end if */
-    }             /* end for */
+            } /* end for */
+        } /* end if */
+    } /* end for */
 
     return SBN_SUCCESS;
 } /* end PeerPoll */
@@ -921,11 +973,16 @@ static SBN_Status_t InitInterfaces(void)
         {
             SBN_PeerInterface_t *Peer = &Net->Peers[PeerIdx];
 
-            EVSSendInfo(SBN_PEER_EID, "initializing net: %d peer: %d: sc: %d cpu: %d", (int)NetIdx, (int)PeerIdx, Peer->SpacecraftID, Peer->ProcessorID);
+            EVSSendInfo(SBN_PEER_EID,
+                        "initializing net: %d peer: %d: sc: %d cpu: %d",
+                        (int)NetIdx,
+                        (int)PeerIdx,
+                        Peer->SpacecraftID,
+                        Peer->ProcessorID);
 
             Net->IfOps->InitPeer(Peer);
         } /* end for */
-    }     /* end for */
+    } /* end for */
 
     EVSSendInfo(SBN_INIT_EID, "configured, %d nets", SBN.NetCnt);
 
@@ -948,7 +1005,7 @@ static SBN_Status_t WaitForWakeup(int32 iTimeOut)
 {
     CFE_Status_t       CFE_Status = CFE_SUCCESS;
     SBN_Status_t       SBN_Status = SBN_SUCCESS;
-    CFE_MSG_Message_t *MsgPtr    = 0;
+    CFE_MSG_Message_t *MsgPtr     = 0;
 
     /* Wait for WakeUp messages from scheduler */
     CFE_Status = CFE_SB_ReceiveBuffer((CFE_SB_Buffer_t **)&MsgPtr, SBN.CmdPipe, iTimeOut);
@@ -974,15 +1031,16 @@ static SBN_Status_t WaitForWakeup(int32 iTimeOut)
     SBN_RecvNetMsgs();
 
     SBN_Status = SBN_CheckSubscriptionPipe();
-    switch(SBN_Status) {
-      case SBN_IF_EMPTY:
-        break;
-      case SBN_ERROR:
-        EVSSendErr(SBN_PEER_EID, "SBN_CheckSubscriptionPipe failed.");
-        break;
-      default:
-        /* no error */
-        break;
+    switch (SBN_Status)
+    {
+        case SBN_IF_EMPTY:
+            break;
+        case SBN_ERROR:
+            EVSSendErr(SBN_PEER_EID, "SBN_CheckSubscriptionPipe failed.");
+            break;
+        default:
+            /* no error */
+            break;
     };
 
     CheckPeerPipes();
@@ -1003,7 +1061,7 @@ static cpuaddr LoadConf_Module(SBN_Module_Entry_t *e, CFE_ES_ModuleID_t *ModuleI
 {
     cpuaddr StructAddr;
 
-    EVSSendInfo(SBN_TBL_EID, "checking if module (%s) already loded", e->Name);
+    EVSSendInfo(SBN_TBL_EID, "checking if module (%s) already loaded", e->Name);
     if (OS_SymbolLookup(&StructAddr, e->LibSymbol) != OS_SUCCESS) /* try loading it if it's not already loaded */
     {
         EVSSendInfo(SBN_TBL_EID, "symbol not yet loaded (%s)", e->LibSymbol);
@@ -1026,8 +1084,10 @@ static cpuaddr LoadConf_Module(SBN_Module_Entry_t *e, CFE_ES_ModuleID_t *ModuleI
             EVSSendErr(SBN_TBL_EID, "invalid symbol (Name=%s LibSymbol=%s)", e->Name, e->LibSymbol);
             return 0;
         }
-    } else {
-      EVSSendInfo(SBN_TBL_EID, "symbol already loaded (%s)", e->LibSymbol);
+    }
+    else
+    {
+        EVSSendInfo(SBN_TBL_EID, "symbol already loaded (%s)", e->LibSymbol);
     } /* end if */
 
     return StructAddr;
@@ -1037,14 +1097,16 @@ static cpuaddr LoadConf_Module(SBN_Module_Entry_t *e, CFE_ES_ModuleID_t *ModuleI
  * Load the filters from the table.
  * Cleaned up by UnloadModules()
  *
- * @param FilterModules[in] - The filter module entries in the table.
- * @param FilterModuleCnt[in] - The number of entries in FilterModules.
- * @param ModuleNames[in] - The array of filters this peer/net wishes to use.
- * @param FilterFns[out] - The function pointers for the filters requested.
- * @return The number of entries in FilterFns.
+ * @param[in]  FilterModules - The filter module entries in the table.
+ * @param[in]  FilterModuleCnt - The number of entries in FilterModules.
+ * @param[in]  ConfFilters - The array of filter configs.
+ * @param[in]  ModuleNames - The array of module names this peer/net wishes to use.
+ * @param[out] Filters - The function pointers for the filters requested.
+ * @return The number of entries in Filters.
  */
-static SBN_ModuleIdx_t LoadConf_Filters(SBN_Module_Entry_t *FilterModules, SBN_ModuleIdx_t FilterModuleCnt,
-                                        SBN_FilterInterface_t **ConfFilters,
+static SBN_ModuleIdx_t LoadConf_Filters(SBN_Module_Entry_t           *FilterModules,
+                                        SBN_ModuleIdx_t               FilterModuleCnt,
+                                        SBN_FilterInterface_t *const *ConfFilters,
                                         char ModuleNames[SBN_MAX_FILTERS_PER_PEER][SBN_MAX_MOD_NAME_LEN],
                                         SBN_FilterInterface_t **Filters)
 {
@@ -1053,7 +1115,7 @@ static SBN_ModuleIdx_t LoadConf_Filters(SBN_Module_Entry_t *FilterModules, SBN_M
 
     memset(FilterModules, 0, sizeof(*FilterModules) * FilterCnt);
 
-    for (i = 0; *ModuleNames[i] && i < SBN_MAX_FILTERS_PER_PEER; i++)
+    for (i = 0; i < SBN_MAX_FILTERS_PER_PEER && *ModuleNames[i]; i++)
     {
         SBN_ModuleIdx_t FilterIdx = 0;
         for (FilterIdx = 0; FilterIdx < FilterModuleCnt; FilterIdx++)
@@ -1062,7 +1124,7 @@ static SBN_ModuleIdx_t LoadConf_Filters(SBN_Module_Entry_t *FilterModules, SBN_M
             {
                 break;
             } /* end if */
-        }     /* end for */
+        } /* end for */
 
         if (FilterIdx == FilterModuleCnt)
         {
@@ -1078,11 +1140,16 @@ static SBN_ModuleIdx_t LoadConf_Filters(SBN_Module_Entry_t *FilterModules, SBN_M
 
 static SBN_Status_t LoadConf(void)
 {
-    SBN_ConfTbl_t *        TblPtr    = NULL;
+    SBN_ConfTbl_t         *TblPtr    = NULL;
     SBN_ModuleIdx_t        ModuleIdx = 0;
     SBN_PeerIdx_t          PeerIdx   = 0;
     SBN_FilterInterface_t *Filters[SBN_MAX_MOD_CNT];
-    SBN_ProtocolOutlet_t   Outlet = {.PackMsg = SBN_PackMsg, .UnpackMsg = SBN_UnpackMsg, .Connected = SBN_Connected, .Disconnected = SBN_Disconnected, .SendNetMsg = SBN_SendNetMsg, .GetPeer = SBN_GetPeer};
+    SBN_ProtocolOutlet_t   Outlet = { .PackMsg      = SBN_PackMsg,
+                                      .UnpackMsg    = SBN_UnpackMsg,
+                                      .Connected    = SBN_Connected,
+                                      .Disconnected = SBN_Disconnected,
+                                      .SendNetMsg   = SBN_SendNetMsg,
+                                      .GetPeer      = SBN_GetPeer };
 
     memset(Filters, 0, sizeof(Filters));
 
@@ -1097,7 +1164,7 @@ static SBN_Status_t LoadConf(void)
     EVSSendDbg(SBN_TBL_EID, "Loading protocol modules...");
     for (ModuleIdx = 0; ModuleIdx < TblPtr->ProtocolCnt; ModuleIdx++)
     {
-        CFE_ES_ModuleID_t ModuleID = 0;
+        CFE_ES_ModuleID_t ModuleID = OS_OBJECT_ID_UNDEFINED;
 
         SBN_IfOps_t *Ops = (SBN_IfOps_t *)LoadConf_Module(&TblPtr->ProtocolModules[ModuleIdx], &ModuleID);
 
@@ -1123,7 +1190,7 @@ static SBN_Status_t LoadConf(void)
     EVSSendDbg(SBN_TBL_EID, "Loading filter modules...");
     for (ModuleIdx = 0; ModuleIdx < TblPtr->FilterCnt; ModuleIdx++)
     {
-        CFE_ES_ModuleID_t ModuleID = 0;
+        CFE_ES_ModuleID_t ModuleID = OS_OBJECT_ID_UNDEFINED;
 
         Filters[ModuleIdx] = (SBN_FilterInterface_t *)LoadConf_Module(&TblPtr->FilterModules[ModuleIdx], &ModuleID);
 
@@ -1175,7 +1242,7 @@ static SBN_Status_t LoadConf(void)
         if (e->NetNum + 1 > SBN.NetCnt)
         {
             EVSSendInfo(SBN_TBL_EID, "found new highest net id: %d", e->NetNum);
-            SBN.NetCnt = e->NetNum + 1;
+            SBN.NetCnt                  = e->NetNum + 1;
             SBN.Nets[e->NetNum].PeerCnt = 0;
             EVSSendInfo(SBN_TBL_EID, "increasing net count to %d", SBN.NetCnt);
         } /* end if */
@@ -1211,7 +1278,7 @@ static SBN_Status_t LoadConf(void)
 
             Peer->TaskFlags = e->TaskFlags;
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     /* address only needed at load time, release */
     if (CFE_TBL_ReleaseAddress(SBN.ConfTblHandle) != CFE_SUCCESS)
@@ -1230,14 +1297,16 @@ static uint32 UnloadConf(void)
 
     EVSSendInfo(SBN_TBL_EID, "unloading configuration");
 
-    if((Status = UnloadNets()) != SBN_SUCCESS) {
-      EVSSendCrit(SBN_TBL_EID, "unable to unload nets");
-      return Status;
+    if ((Status = UnloadNets()) != SBN_SUCCESS)
+    {
+        EVSSendCrit(SBN_TBL_EID, "unable to unload nets");
+        return Status;
     }
 
-    if((Status = UnloadModules()) != SBN_SUCCESS) {
-      EVSSendCrit(SBN_TBL_EID, "unable to unload modules");
-      return Status;
+    if ((Status = UnloadModules()) != SBN_SUCCESS)
+    {
+        EVSSendCrit(SBN_TBL_EID, "unable to unload modules");
+        return Status;
     }
 
     return SBN_SUCCESS;
@@ -1245,40 +1314,48 @@ static uint32 UnloadConf(void)
 
 static SBN_Status_t UnloadPeer(SBN_PeerInterface_t *Peer)
 {
-  SBN_RemoveAllSubsFromPeer(Peer);
+    SBN_RemoveAllSubsFromPeer(Peer);
 
-  SBN_Disconnected(Peer);
+    SBN_Disconnected(Peer);
 
-  if (Peer->TaskFlags & SBN_TASK_SEND)
-  {
-    if (Peer->SendTaskID)
+    if (Peer->TaskFlags & SBN_TASK_SEND)
     {
-      if(CFE_ES_DeleteChildTask(Peer->SendTaskID) != CFE_SUCCESS) {
-        EVSSendCrit(SBN_TBL_EID, "unable to delete send task for peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
-        return SBN_ERROR;
-      }
+        if (CFE_RESOURCEID_TEST_DEFINED(Peer->SendTaskID))
+        {
+            if (CFE_ES_DeleteChildTask(Peer->SendTaskID) != CFE_SUCCESS)
+            {
+                EVSSendCrit(SBN_TBL_EID,
+                            "unable to delete send task for peer %d:%d",
+                            Peer->SpacecraftID,
+                            Peer->ProcessorID);
+                return SBN_ERROR;
+            }
+        }
     }
-  }
 
-  if (Peer->TaskFlags & SBN_TASK_RECV)
-  {
-    if (Peer->RecvTaskID)
+    if (Peer->TaskFlags & SBN_TASK_RECV)
     {
-      if(CFE_ES_DeleteChildTask(Peer->RecvTaskID) != CFE_SUCCESS) {
-        EVSSendCrit(SBN_TBL_EID, "unable to delete recv task for peer %d:%d", Peer->SpacecraftID, Peer->ProcessorID);
-      }
+        if (CFE_RESOURCEID_TEST_DEFINED(Peer->RecvTaskID))
+        {
+            if (CFE_ES_DeleteChildTask(Peer->RecvTaskID) != CFE_SUCCESS)
+            {
+                EVSSendCrit(SBN_TBL_EID,
+                            "unable to delete recv task for peer %d:%d",
+                            Peer->SpacecraftID,
+                            Peer->ProcessorID);
+            }
+        }
     }
-  }
 
-  // Reset peer description
-  Peer->ProcessorID = 0;
-  Peer->SpacecraftID = 0;
-  Peer->Net = NULL;
-  Peer->TaskFlags = 0;
-  Peer->Pipe = 0;
-  Peer->FilterCnt = 0;
+    // Reset peer description
+    Peer->ProcessorID  = 0;
+    Peer->SpacecraftID = 0;
+    Peer->Net          = NULL;
+    Peer->TaskFlags    = 0;
+    Peer->Pipe         = CFE_SB_INVALID_PIPE;
+    Peer->FilterCnt    = 0;
 
-  return SBN_SUCCESS;
+    return SBN_SUCCESS;
 }
 
 static SBN_Status_t UnloadNets(void)
@@ -1289,14 +1366,16 @@ static SBN_Status_t UnloadNets(void)
     for (NetIdx = 0; NetIdx < SBN.NetCnt; NetIdx++)
     {
         SBN_NetInterface_t *Net = &SBN.Nets[NetIdx];
-        Net->Configured = false;
+        Net->Configured         = false;
 
-        if(Net->RecvTaskID != 0) {
-          if(CFE_ES_DeleteChildTask(Net->RecvTaskID) != CFE_SUCCESS) {
-            EVSSendCrit(SBN_TBL_EID, "unable to delete receive task %d", NetIdx);
-          }
+        if (CFE_RESOURCEID_TEST_DEFINED(Net->RecvTaskID))
+        {
+            if (CFE_ES_DeleteChildTask(Net->RecvTaskID) != CFE_SUCCESS)
+            {
+                EVSSendCrit(SBN_TBL_EID, "unable to delete receive task %d", NetIdx);
+            }
 
-          Net->RecvTaskID = 0;
+            Net->RecvTaskID = CFE_ES_TASKID_UNDEFINED;
         }
 
         // UnloadNet assumes Peers are still valid
@@ -1313,14 +1392,14 @@ static SBN_Status_t UnloadNets(void)
         SBN_PeerIdx_t PeerIdx = 0;
         for (PeerIdx = 0; PeerIdx < Net->PeerCnt; PeerIdx++)
         {
-          SBN_PeerInterface_t *Peer      = &Net->Peers[PeerIdx];
+            SBN_PeerInterface_t *Peer = &Net->Peers[PeerIdx];
 
-          UnloadPeer(Peer);
+            UnloadPeer(Peer);
         }
 
         // Peers were cleared, reset the count
         Net->PeerCnt = 0;
-    }/* end for */
+    } /* end for */
 
     SBN.NetCnt = 0;
 
@@ -1331,8 +1410,8 @@ static uint32 LoadConfTbl(void)
 {
     int32 Status = CFE_SUCCESS;
 
-    if ((Status = CFE_TBL_Register(&SBN.ConfTblHandle, "SBN_ConfTbl", sizeof(SBN_ConfTbl_t), CFE_TBL_OPT_DEFAULT,
-                                   NULL)) != CFE_SUCCESS)
+    if ((Status = CFE_TBL_Register(&SBN.ConfTblHandle, "SBN_ConfTbl", sizeof(SBN_ConfTbl_t), CFE_TBL_OPT_DEFAULT, NULL))
+        != CFE_SUCCESS)
     {
         EVSSendErr(SBN_TBL_EID, "unable to register conf tbl handle");
         return Status;
@@ -1352,7 +1431,8 @@ static uint32 LoadConfTbl(void)
         return Status;
     } /* end if */
 
-    if ((Status = CFE_TBL_NotifyByMessage(SBN.ConfTblHandle, CFE_SB_ValueToMsgId(SBN_CMD_MID), SBN_TBL_CC, 0)) != CFE_SUCCESS)
+    if ((Status = CFE_TBL_NotifyByMessage(SBN.ConfTblHandle, CFE_SB_ValueToMsgId(SBN_CMD_MID), SBN_TBL_CC, 0))
+        != CFE_SUCCESS)
     {
         EVSSendErr(SBN_TBL_EID, "unable to set notifybymessage for conf tbl");
         CFE_TBL_Unregister(SBN.ConfTblHandle);
@@ -1389,26 +1469,21 @@ static SBN_Status_t SetupSubPipe(void)
         return SBN_ERROR;
     } /* end if */
 
-    Status = CFE_SB_SubscribeLocal(CFE_SB_ValueToMsgId(CFE_SB_ALLSUBS_TLM_MID), SBN.SubPipe, SBN_MAX_ALLSUBS_PKTS_ON_PIPE);
+    Status =
+        CFE_SB_SubscribeLocal(CFE_SB_ValueToMsgId(CFE_SB_ALLSUBS_TLM_MID), SBN.SubPipe, SBN_MAX_ALLSUBS_PKTS_ON_PIPE);
     if (Status != CFE_SUCCESS)
     {
         EVSSendErr(SBN_INIT_EID, "failed to subscribe to allsubs (Status=%d)", (int)Status);
         return SBN_ERROR;
     } /* end if */
 
-    Status = CFE_SB_SubscribeLocal(CFE_SB_ValueToMsgId(CFE_SB_ONESUB_TLM_MID), SBN.SubPipe, SBN_MAX_ONESUB_PKTS_ON_PIPE);
+    Status =
+        CFE_SB_SubscribeLocal(CFE_SB_ValueToMsgId(CFE_SB_ONESUB_TLM_MID), SBN.SubPipe, SBN_MAX_ONESUB_PKTS_ON_PIPE);
     if (Status != CFE_SUCCESS)
     {
         EVSSendErr(SBN_INIT_EID, "failed to subscribe to sub (Status=%d)", (int)Status);
         return SBN_ERROR;
     } /* end if */
-
-    // Status = CFE_SB_SubscribeLocal(CFE_SB_ValueToMsgId(SAMPLE_HK_TLM_MID), SBN.SubPipe, SBN_MAX_ONESUB_PKTS_ON_PIPE);
-    // if (Status != CFE_SUCCESS)
-    // {
-    //     EVSSendErr(SBN_INIT_EID, "failed to subscribe to sub (Status=%d)", (int)Status);
-    //     return SBN_ERROR;
-    // } /* end if */
 
     return SBN_SUCCESS;
 }
@@ -1418,7 +1493,7 @@ static SBN_Status_t Init(void)
     static const char FAIL_PREFIX[] = "ERROR: could not initialize SBN:";
 
     /* Load the configuration from the table */
-    if(LoadConf() != SBN_SUCCESS)
+    if (LoadConf() != SBN_SUCCESS)
     {
         return SBN_ERROR;
     }
@@ -1429,7 +1504,7 @@ static SBN_Status_t Init(void)
         return SBN_ERROR;
     } /* end if */
 
-    if(SetupSubPipe() != SBN_SUCCESS)
+    if (SetupSubPipe() != SBN_SUCCESS)
     {
         EVSSendErr(SBN_INIT_EID, "%s unable to set up subscription pipe", FAIL_PREFIX);
         return SBN_ERROR;
@@ -1445,7 +1520,10 @@ static SBN_Status_t Init(void)
     EVSSendInfo(SBN_INIT_EID,
                 "initialized (ProcessorID=%d SpacecraftId=%d %s "
                 "SBN.AppID=%d...",
-                (int)CFE_PSP_GetProcessorId(), (int)CFE_PSP_GetSpacecraftId(), bit_order, (int)SBN.AppID);
+                (int)CFE_PSP_GetProcessorId(),
+                (int)CFE_PSP_GetSpacecraftId(),
+                bit_order,
+                (int)CFE_RESOURCEID_TO_ULONG(SBN.AppID));
 
     EVSSendInfo(SBN_INIT_EID, "...SBN_IDENT=%s CMD_MID=0x%04X)", SBN_IDENT, SBN_CMD_MID);
 
@@ -1455,7 +1533,9 @@ static SBN_Status_t Init(void)
        to the above messages. true means it needs to re-send subscription
        requests */
 
-    while(CFE_ES_WaitForSystemState(CFE_ES_SystemState_OPERATIONAL, 1000) == CFE_ES_OPERATION_TIMED_OUT) /* do nothing but keep waiting */;
+    while (CFE_ES_WaitForSystemState(CFE_ES_SystemState_OPERATIONAL, 1000)
+           == CFE_ES_OPERATION_TIMED_OUT) /* do nothing but keep waiting */
+        ;
 
     EVSSendInfo(SBN_INIT_EID, "Re-sending SB subscription requests...");
     SBN_SendSubsRequests();
@@ -1469,7 +1549,8 @@ static SBN_Status_t Cleanup(void)
 {
     SBN_Status_t Status;
 
-    if ((Status = TeardownSubPipe()) != SBN_SUCCESS) {
+    if ((Status = TeardownSubPipe()) != SBN_SUCCESS)
+    {
         EVSSendErr(SBN_PEER_EID, "unable to tear down sub pipe");
         return Status;
     }
@@ -1500,9 +1581,10 @@ void SBN_AppMain(void)
     static const char FAIL_PREFIX[] = "ERROR: could not start SBN:";
     CFE_ES_TaskInfo_t TaskInfo;
     uint32            Status    = CFE_SUCCESS;
-    uint32            RunStatus = CFE_ES_RunStatus_APP_RUN, AppID = 0;
+    uint32            RunStatus = CFE_ES_RunStatus_APP_RUN;
+    CFE_ES_AppId_t    AppID     = CFE_ES_APPID_UNDEFINED;
 
-    if (CFE_EVS_Register(NULL, 0, CFE_EVS_NO_FILTER != CFE_SUCCESS))
+    if (CFE_EVS_Register(NULL, 0, CFE_EVS_NO_FILTER) != CFE_SUCCESS)
         return;
 
     if (CFE_ES_GetAppID(&AppID) != CFE_SUCCESS)
@@ -1514,7 +1596,8 @@ void SBN_AppMain(void)
     SBN.AppID = AppID;
 
     /* load my TaskName so I can ignore messages I send out to SB */
-    uint32 TskId = OS_TaskGetId();
+    CFE_ES_TaskId_t TskId;
+    CFE_ES_GetTaskID(&TskId);
     if ((Status = CFE_ES_GetTaskInfo(&TaskInfo, TskId)) != CFE_SUCCESS)
     {
         EVSSendErr(SBN_INIT_EID, "%s SBN failed to get task info (%d)", FAIL_PREFIX, (int)Status);
@@ -1571,7 +1654,8 @@ void SBN_AppMain(void)
         return;
     } /* end if */
 
-    if(Init() != SBN_SUCCESS) {
+    if (Init() != SBN_SUCCESS)
+    {
         RunStatus = CFE_ES_RunStatus_APP_ERROR;
     }
 
@@ -1586,64 +1670,56 @@ void SBN_AppMain(void)
 
         WaitForWakeup(SBN_MAIN_LOOP_DELAY);
 
-        if (OS_MutSemGive(SBN.ConfMutex) != OS_SUCCESS) {
+        if (OS_MutSemGive(SBN.ConfMutex) != OS_SUCCESS)
+        {
             EVSSendErr(SBN_PEER_EID, "ERROR: SBN run loop unable to give configuration mutex");
             break;
         }
     } /* end while */
 
-    if(Cleanup() != SBN_SUCCESS) {
-      EVSSendErr(SBN_INIT_EID, "ERROR: could not clean up SBN");
+    if (Cleanup() != SBN_SUCCESS)
+    {
+        EVSSendErr(SBN_INIT_EID, "ERROR: could not clean up SBN");
     }
 
     CFE_ES_ExitApp(RunStatus);
 } /* end SBN_AppMain */
 
 /**
- * Sends a message to a peer.
+ * Process a message from the network interface
+ * @param[in] Net The net interface of the peer
  * @param[in] MsgType The type of the message (application data, SBN protocol)
  * @param[in] ProcessorID The ProcessorID to send this message to.
+ * @param[in] SpacecraftID The SpacecraftID to send this message to.
  * @param[in] MsgSz The size of the message (in bytes).
  * @param[in] Msg The message contents.
  *
  * @return SBN_SUCCESS on successful processing, SBN_ERROR otherwise
  */
-SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net, SBN_MsgType_t MsgType, CFE_ProcessorID_t ProcessorID,
-                               CFE_SpacecraftID_t SpacecraftID,
-                               SBN_MsgSz_t MsgSize, void *Msg)
+SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net,
+                               SBN_MsgType_t       MsgType,
+                               CFE_ProcessorID_t   ProcessorID,
+                               CFE_SpacecraftID_t  SpacecraftID,
+                               SBN_MsgSz_t         MsgSz,
+                               void               *Msg)
 {
-    // printf("sbn_app: ProcessNetMsg: Start on Packet from Proc %lu, SCID %lu, MsgType: %u, MsgSz: %d, Msg0x", ProcessorID, SpacecraftID, MsgType, MsgSize);
-    // uint8_t * msg_char = (uint8_t*) Msg;
-    // for(SBN_MsgSz_t i = 0; i < MsgSize; i++)
-    // {
-    //     printf("%02x", (uint8_t*) msg_char[i]);
-    // }
-    // printf("\n");
-
-    static const char FAIL_PREFIX[] = "ERROR: could not process peer message:";
-    SBN_Status_t         SBN_Status = SBN_SUCCESS;
-    CFE_Status_t         CFE_Status = CFE_SUCCESS;
-    SBN_PeerInterface_t *Peer       = SBN_GetPeer(Net, ProcessorID, SpacecraftID);
+    static const char    FAIL_PREFIX[] = "ERROR: could not process peer message:";
+    SBN_Status_t         SBN_Status    = SBN_SUCCESS;
+    CFE_Status_t         CFE_Status    = CFE_SUCCESS;
+    SBN_PeerInterface_t *Peer          = SBN_GetPeer(Net, ProcessorID, SpacecraftID);
 
     if (!Peer)
     {
-        EVSSendErr(SBN_PEERTASK_EID, "SBN ProcessNetMesg%s unknown peer (ProcessorID=%d)", FAIL_PREFIX, ProcessorID);
+        EVSSendErr(SBN_PEERTASK_EID, "%s unknown peer (ProcessorID=%d)", FAIL_PREFIX, (int)ProcessorID);
         return SBN_ERROR;
     } /* end if */
 
     /* Check if message is protocol-specific (unkown to SBN core) */
-    if(MsgType & SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK) {
-      EVSSendDbg(SBN_PEERTASK_EID, "SBN received module-specific message type: 0x%08x", MsgType);
-      return SBN_SUCCESS;
+    if (MsgType & SBN_MODULE_SPECIFIC_MESSAGE_ID_MASK)
+    {
+        EVSSendDbg(SBN_PEERTASK_EID, "SBN received module-specific message type: 0x%08x", MsgType);
+        return SBN_SUCCESS;
     }
-    
-    // printf("snb_app: ProcessNetMsg: MsgType = %d, MsgSz = %d, ProcessorID = %d, SpacecraftID = %d, Msg = 0x", MsgType, MsgSize, ProcessorID, SpacecraftID);
-    // uint8_t * msg_char = (uint8_t*) Msg;
-    // for(SBN_MsgSz_t i = 0; i < MsgSize; i++)
-    // {
-    //     printf("%02x", (uint8_t*) msg_char[i]);
-    // }
-    // printf("\n");
 
     switch (MsgType)
     {
@@ -1657,11 +1733,16 @@ SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net, SBN_MsgType_t MsgType, C
                            "my version=%d, peer version %d",
                            FAIL_PREFIX,
                            Peer->SpacecraftID,
-                           (int)Peer->ProcessorID, (int)SBN_PROTO_VER, (int)Ver);
+                           (int)Peer->ProcessorID,
+                           (int)SBN_PROTO_VER,
+                           (int)Ver);
             }
             else
             {
-                EVSSendInfo(SBN_SB_EID, "SBN protocol version match with peer %d:%d", (int)Peer->SpacecraftID, (int)Peer->ProcessorID);
+                EVSSendInfo(SBN_SB_EID,
+                            "SBN protocol version match with peer %d:%d",
+                            (int)Peer->SpacecraftID,
+                            (int)Peer->ProcessorID);
             } /* end if */
             break;
         } /* end case */
@@ -1689,13 +1770,17 @@ SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net, SBN_MsgType_t MsgType, C
                 {
                     return SBN_Status;
                 } /* end if */
-            }     /* end for */
+            } /* end for */
 
             CFE_Status = CFE_SB_TransmitMsg(Msg, false);
 
             if (CFE_Status != CFE_SUCCESS)
             {
-                EVSSendErr(SBN_SB_EID, "%s CFE_SB_PassMsg error (Status=%d MsgType=0x%x)", FAIL_PREFIX, (int)CFE_Status, MsgType);
+                EVSSendErr(SBN_SB_EID,
+                           "%s CFE_SB_PassMsg error (Status=%d MsgType=0x%x)",
+                           FAIL_PREFIX,
+                           (int)CFE_Status,
+                           MsgType);
                 return SBN_ERROR;
             } /* end if */
             break;
@@ -1719,12 +1804,13 @@ SBN_Status_t SBN_ProcessNetMsg(SBN_NetInterface_t *Net, SBN_MsgType_t MsgType, C
 
 /**
  * Find the PeerIndex for a given ProcessorID and net.
- * @param Net[in] The network interface to search.
- * @param ProcessorID[in] The ProcessorID of the peer being sought.
- * @param SpacecraftID[in] The SpacecraftI of the peer being sought.
+ * @param[in] Net The network interface to search.
+ * @param[in] ProcessorID The ProcessorID of the peer being sought.
+ * @param[in] SpacecraftID The SpacecraftI of the peer being sought.
  * @return The Peer interface pointer, or NULL if not found.
  */
-SBN_PeerInterface_t *SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID)
+SBN_PeerInterface_t *
+SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t ProcessorID, CFE_SpacecraftID_t SpacecraftID)
 {
     SBN_PeerIdx_t PeerIdx = 0;
 
@@ -1734,11 +1820,10 @@ SBN_PeerInterface_t *SBN_GetPeer(SBN_NetInterface_t *Net, CFE_ProcessorID_t Proc
         {
             return &Net->Peers[PeerIdx];
         } /* end if */
-    }     /* end for */
+    } /* end for */
 
     return NULL;
 } /* end SBN_GetPeer */
-
 
 /** \brief Reload configuration and re-initialize
  * This is only called after receiving a message from TBL service.
@@ -1753,24 +1838,27 @@ SBN_Status_t SBN_ReloadConfTbl(void)
 
     if (OS_MutSemTake(SBN.ConfMutex) != OS_SUCCESS)
     {
-      EVSSendErr(SBN_PEER_EID, "%s could not take configuration mutex", FAIL_PREFIX);
-      return SBN_ERROR;
+        EVSSendErr(SBN_PEER_EID, "%s could not take configuration mutex", FAIL_PREFIX);
+        return SBN_ERROR;
     } /* end if */
 
     Status = Cleanup();
 
-    if(Status != SBN_SUCCESS) {
-      EVSSendErr(SBN_PEER_EID,  "%s could not clean up SBN", FAIL_PREFIX);
-    } else {
-      Status = Init();
+    if (Status != SBN_SUCCESS)
+    {
+        EVSSendErr(SBN_PEER_EID, "%s could not clean up SBN", FAIL_PREFIX);
+    }
+    else
+    {
+        Status = Init();
 
-      EVSSendInfo(SBN_TBL_EID, "SBN re-initialized.");
+        EVSSendInfo(SBN_TBL_EID, "SBN re-initialized.");
     }
 
     if (OS_MutSemGive(SBN.ConfMutex) != OS_SUCCESS)
     {
-      EVSSendErr(SBN_PEER_EID, "%s could not give configuration mutex", FAIL_PREFIX);
-      return SBN_ERROR;
+        EVSSendErr(SBN_PEER_EID, "%s could not give configuration mutex", FAIL_PREFIX);
+        return SBN_ERROR;
     } /* end if */
 
     return Status;

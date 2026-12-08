@@ -1,3 +1,21 @@
+/************************************************************************
+ * NASA Docket No. GSC-19,200-1, and identified as "cFS Draco"
+ *
+ * Copyright (c) 2023 United States Government as represented by the
+ * Administrator of the National Aeronautics and Space Administration.
+ * All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may
+ * not use this file except in compliance with the License. You may obtain
+ * a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ ************************************************************************/
+
 #include "sbn_dtn_if_struct.h"
 #include "sbn_dtn_if.h"
 #include "sbn_dtn_events.h"
@@ -38,7 +56,7 @@ int SBN_DTN_LoadPeer(SBN_PeerInterface_t *Peer, const char *Address)
 /**
  * Initializes a DTN host.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Net Network interface information for the peer
  * @return SBN_SUCCESS on success, error code otherwise
  */
 int SBN_DTN_InitNet(SBN_NetInterface_t *Net)
@@ -73,7 +91,7 @@ int SBN_DTN_InitNet(SBN_NetInterface_t *Net)
  * Initializes DTN peer data struct depending on the
  * CPU name.
  *
- * @param  Interface data structure containing the file entry
+ * @param  Peer Data structure containing the peer information
  * @return SBN_SUCCESS on success, error code otherwise
  */
 int SBN_DTN_InitPeer(SBN_PeerInterface_t *Peer)
@@ -95,7 +113,7 @@ int SBN_DTN_Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t M
     uint8 SendBuf[SBN_MAX_PACKED_MSG_SZ];
 
     SBN_DTN_Peer_t *PeerData = (SBN_DTN_Peer_t *)Peer->ModulePvt;
-    SBN_DTN_Net_t * NetData  = (SBN_DTN_Net_t *)Peer->Net->ModulePvt;
+    SBN_DTN_Net_t  *NetData  = (SBN_DTN_Net_t *)Peer->Net->ModulePvt;
 
     SBN_PackMsg(&SendBuf, MsgSz, MsgType, CFE_PSP_GetProcessorId(), Payload);
 
@@ -125,8 +143,8 @@ int SBN_DTN_Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t M
     } /* end if */
 
     Object NewBundle;
-    if (bp_send(NULL, PeerData->EIN, NULL, 300, BP_STD_PRIORITY, NoCustodyRequested, 0, 0, NULL, BundleZCO,
-                &NewBundle) < 1)
+    if (bp_send(NULL, PeerData->EIN, NULL, 300, BP_STD_PRIORITY, NoCustodyRequested, 0, 0, NULL, BundleZCO, &NewBundle)
+        < 1)
     {
         CFE_EVS_SendEvent(SBN_DTN_SOCK_EID, CFE_EVS_ERROR, "bpsource can't send ADU");
         return SBN_ERROR;
@@ -139,8 +157,11 @@ int SBN_DTN_Send(SBN_PeerInterface_t *Peer, SBN_MsgType_t MsgType, SBN_MsgSz_t M
  * from all peers but that's ok, I just inject them into the SB and all is
  * good!
  */
-int SBN_DTN_Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t *MsgSzPtr, SBN_CpuID_t *CpuIDPtr,
-                 void *Payload)
+int SBN_DTN_Recv(SBN_NetInterface_t *Net,
+                 SBN_MsgType_t      *MsgTypePtr,
+                 SBN_MsgSz_t        *MsgSzPtr,
+                 SBN_CpuID_t        *CpuIDPtr,
+                 void               *Payload)
 {
     uint8      RecvBuf[SBN_MAX_PACKED_MSG_SZ];
     BpDelivery Delivery;
@@ -186,8 +207,11 @@ int SBN_DTN_Recv(SBN_NetInterface_t *Net, SBN_MsgType_t *MsgTypePtr, SBN_MsgSz_t
     sdr_exit_xn(NetData->RecvSDR);
     if (ContentLength > sizeof(RecvBuf))
     {
-        CFE_EVS_SendEvent(SBN_DTN_SOCK_EID, CFE_EVS_ERROR, "Received message too large for buffer. (Bufsize=%d Msg=%d)",
-                          sizeof(RecvBuf), ContentLength);
+        CFE_EVS_SendEvent(SBN_DTN_SOCK_EID,
+                          CFE_EVS_ERROR,
+                          "Received message too large for buffer. (Bufsize=%d Msg=%d)",
+                          sizeof(RecvBuf),
+                          ContentLength);
         return SBN_ERROR;
     } /* end if */
 
